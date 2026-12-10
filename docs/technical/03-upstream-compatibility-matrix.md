@@ -1,129 +1,126 @@
-# Rizeon Upstream Compatibility Matrix
+# RizeON Upstream Compatibility Matrix
 
-**Document status:** Initial compatibility assessment; not an upgrade approval  
-**Rizeon baseline:** `main` at `7e39533823d747451d7f94936d816046466f4e0a`  
-**Upstream reference observed:** `stable` at `7deaf4ff8be0d5198aeaaae09bd28839d8258a93`  
-**Upstream version description observed:** `v5.0.101-docker-46-g7deaf4ff8`  
+**Status:** Initial risk assessment; no upgrade approval  
+**RizeON Git baseline:** `main` at `7e39533823d747451d7f94936d816046466f4e0a`  
+**Upstream ref previously observed:** `upstream/stable` at `7deaf4ff8be0d5198aeaaae09bd28839d8258a93`  
 **Prepared:** 2026-12-10
 
-## 1. Purpose
+## 1. Executive finding
 
-This matrix identifies compatibility areas that must be assessed before integrating GlobaLeaks upstream changes into Rizeon. It is a risk and test-planning document, not evidence that an upgrade has been attempted or validated.
+RizeON production is documented as an official GlobaLeaks APT installation with a separately built RizeON frontend overlay. This is materially different from operating a fully customized backend fork in production.
 
-## 2. Current relationship and version position
+The primary compatibility obligation is therefore:
 
-The recorded local Rizeon branch is `main`, commit `7e39533823d747451d7f94936d816046466f4e0a`. The recorded upstream stable commit is `7deaf4ff8be0d5198aeaaae09bd28839d8258a93`.
+**RizeON frontend build ↔ exact installed GlobaLeaks backend/package version.**
 
-The baseline report did not find a common ancestor. It also recorded no Rizeon-only commits or changed files because the comparison base was empty. These results cannot be used to calculate actual divergence or to establish compatibility.
+A frontend-only change is usually less invasive than a backend fork, but it still depends on stable API contracts, authentication behavior, role permissions, route conventions and static asset expectations.
 
-The current Rizeon client manifest reports version `5.0.95`. This is a useful version clue, but it is not sufficient to establish the backend release, source ancestry, or compatibility with upstream stable.
+The backend source in the RizeON Git repository must not be assumed to equal the production APT package. First record the installed package version and identify its corresponding upstream source tag/commit.
 
-**Decision:** Upstream integration status is **not assessed**. Do not merge, rebase, cherry-pick, or deploy the observed upstream stable commit based only on this matrix.
+## 2. Version and history status
+
+- RizeON source branch: `main`, commit `7e39533823d747451d7f94936d816046466f4e0a`.
+- Upstream stable commit previously observed: `7deaf4ff8be0d5198aeaaae09bd28839d8258a93`.
+- Upstream description observed: `v5.0.101-docker-46-g7deaf4ff8`.
+- Client manifest previously inspected reported version `5.0.95`; this is not proof of the production package version.
+- Git comparison report did not find a common ancestor. Empty change lists were invalid because the comparison base was empty.
+
+No source integration or compatibility test is certified by these observations.
 
 ## 3. Compatibility matrix
 
-| Area | Rizeon evidence / location | Upstream impact to inspect | Risk | Required validation | Status |
-|---|---|---|---|---|---|
-| Source ancestry and release identity | Git baseline; client manifest | Release tags, branch history, API/model changes | Critical | Establish common history or pinned tree comparison; identify exact Rizeon base | Blocked |
-| Database schema and migrations | `backend/globaleaks/db/`, `backend/globaleaks/models/` | Migration ordering, schema constraints, data transformations | Critical | Fresh install; upgrade from production-like copy; backup/restore; migration failure recovery | Not tested |
-| Submission and identity | `handlers/whistleblower/submission.py` and related handlers | Field formats, validation, encryption, identity access | Critical | Anonymous and identified submissions; all questionnaire types; historical report reads | Not tested |
-| Cryptography and key formats | `utils/crypto.py` | Ciphertext framing, key wrapping, KDF parameters, legacy formats | Critical | Decrypt old fixtures; encrypt/decrypt new fixtures; tamper and truncation tests | Not tested |
-| Attachments and file storage | `handlers/whistleblower/attachment.py`, `wbtip.py`, `admin/file.py`, filesystem utilities | Upload protocol, storage format, metadata, download authorization | Critical | Upload/download old and new files; permissions; cleanup; large-file and interrupted-upload tests | Not tested |
-| Authentication and sessions | `handlers/auth/`, `sessions.py`, crypto utilities | Password KDF, MFA/TOTP, session invalidation, rate limits | Critical | Login, password change/reset, TOTP, lockout, session expiry and recovery | Not tested |
-| Recipient authorization | `handlers/recipient/`, `handlers/base.py` | Role/permission model, access grant/revoke/transfer | Critical | Positive and negative access tests; cross-tenant isolation; revoked-user access | Not tested |
-| REST API and serializers | `backend/globaleaks/rest/`, handlers, models serializers | Request/response schema and status/error behavior | High | API contract tests and client compatibility | Not tested |
-| Angular client | `client/app/`, `client/package.json` | Angular/API compatibility, route and translation changes | High | Clean install, lint, production build, Cypress smoke/regression suite | Not tested |
-| Localization and presentation | `client/app/assets/`, `client/app/css/`, `brand/` | Asset renames, translation key changes, CSS/component changes | Medium | Amharic/English UI review, responsive layout, branding check | Not tested |
-| Background jobs and notifications | `backend/globaleaks/jobs/`, `services/` | Job contracts, scheduling, notification content and retries | High | Job execution, duplicate handling, notification redaction and failure recovery | Not tested |
-| Logging and privacy | `backend/globaleaks/backend.py`, logging utilities, access logging | New log fields, SMTP diagnostics, request metadata | Critical | Inspect logs for credentials, identities, report content and IP/user-agent leakage | Not tested |
-| Packaging and runtime | `debian/`, `docker/`, `scripts/`, settings | Service files, Python/Node requirements, ports, filesystem paths | High | Rebuild packages/images; compare runtime defaults; upgrade/rollback rehearsal | Not tested |
-| Licensing and notices | `LICENSE`, `LICENSES/`, `REUSE.toml` | Upstream license and attribution changes | High | Legal/compliance review of AGPL and additional terms | Not tested |
+| Layer / area | What can change upstream | RizeON impact | Risk | Required gate |
+|---|---|---|---|---|
+| APT package/runtime | Backend, Python dependencies, service files, bundled client, defaults | May replace packaged client and change runtime behavior | Critical | Record package version; stage upgrade; backup/restore |
+| Frontend API contract | Endpoint paths, payload schemas, validation, error responses | RizeON UI may fail or submit incorrect data | Critical | API contract tests against exact package version |
+| Authentication/session | Login, cookies, CSRF, MFA, session expiry | Login or privileged actions may fail or weaken | Critical | Login, logout, timeout, MFA and CSRF regression |
+| Roles and permissions | Role model, access checks and recipient capabilities | UI may expose actions backend rejects or hide required actions | Critical | Positive and negative role tests |
+| Submission workflow | Questionnaire schema, validation and report creation | Whistleblower submission may fail or alter expected data | Critical | Anonymous/identified submission and full workflow |
+| Attachments | Upload protocol, limits, metadata and download behavior | Evidence upload/download may fail | Critical | Multiple file types, large files, interrupted upload, download |
+| Cryptography | Cipher formats, key handling and decryption behavior | Historical reports/attachments may become unreadable | Critical | Historical ciphertext fixture and restore/decryption test |
+| Database/migrations | Schema and migration sequence | Package upgrade may alter or corrupt persistent data | Critical | Production-like database clone, migration and rollback rehearsal |
+| Static client assets | File paths, runtime configuration, generated asset conventions | Frontend overlay may be incomplete or overwritten | High | Compare build output and package asset layout |
+| Localization/branding | Translation keys, CSS, components, asset names | Brand or language regressions | Medium | UI review across supported languages and screen sizes |
+| Notifications/logging | SMTP behavior, logging and metadata | Sensitive information may appear in logs or notifications | Critical | Inspect mail and logs with test data |
+| Background jobs | Scheduling, expiry, notification and cleanup behavior | Operational behavior may change | High | Job execution, retries and failure monitoring |
+| Packaging/service | Service user, paths, ports, permissions | Startup or upgrade failure | High | Service status, listener, filesystem and journal checks |
+| Licensing | License/attribution/third-party terms | Distribution obligations may change | High | License and notice review |
 
-## 4. Upstream changes already visible in the inspected history
+## 4. Practical upgrade scenarios
 
-The earlier local Git log showed upstream-only commits, including:
+### Scenario A — official package update, no RizeON source change
 
-- Reuse of database connections across transactions.
-- SMTP server greeting based on the site hostname.
-- A change to log only the SMTP reply after failed notification rather than a session transcript that may contain credentials.
+This is the production model described by the operator. The package may update the backend and bundled client. If the package replaces `/usr/share/globaleaks/client`, RizeON branding may need to be redeployed.
 
-These are examples of why upstream review matters. They are not a complete release-note review, and no claim is made here that these changes are absent from Rizeon or that they can be safely cherry-picked.
+Before update:
+- record current package version;
+- back up database, attachments, configuration and key material;
+- preserve current frontend build and its source commit;
+- read upstream release notes;
+- test on staging.
 
-## 5. Recommended integration process
+After update:
+- verify service health and ports;
+- verify backend API compatibility;
+- redeploy only the frontend build that has passed tests against the new backend;
+- test submissions, attachments, recipient access, administration and notifications.
 
-### Phase 1 — establish a trustworthy comparison
+### Scenario B — RizeON frontend change
 
-1. Preserve the current `main` commit and verify the working tree is clean.
-2. Determine why `git merge-base main upstream/stable` is empty.
-3. Pin the exact upstream release tag/commit selected for review.
-4. If histories are unrelated, compare repository trees file-by-file against that pinned upstream commit.
-5. Produce the customization register before integrating any upstream code.
+1. Build from a dedicated source commit.
+2. Test against the exact production backend package version.
+3. Review API calls and authorization-dependent UI behavior.
+4. Back up the deployed client directory.
+5. Deploy static files.
+6. Verify critical workflows and retain rollback assets.
 
-### Phase 2 — build an isolated integration branch
+### Scenario C — future customized backend
 
-Use a dedicated branch such as `integration/upstream-v5.0.101`. Do not perform the first integration attempt on the deployable `main` branch.
+If RizeON later deploys a modified backend, the project becomes a backend fork integration problem as well. It will need a customization register, database migration comparison, security review, cryptographic compatibility tests and an isolated upstream integration branch. Do not mix this future model with the current documented frontend-overlay model.
 
-Before creating the branch, confirm the intended base and integration method with the maintainers. If histories are unrelated, do not run a normal merge as a shortcut. A deliberate rebase/import or patch-based integration plan is required.
+## 5. Recommended release gates
 
-### Phase 3 — resolve and review
+| Gate | Evidence required | Release status |
+|---|---|---|
+| Source provenance | APT version ↔ upstream tag/commit; frontend source commit | Pending |
+| Build reproducibility | Dependency lock and repeatable build output | Pending |
+| API compatibility | Automated/manual tests against target backend | Pending |
+| Anonymous submission | Successful test with identity/privacy expectations checked | Pending |
+| Recipient workflows | Access, reply, status and attachment retrieval | Pending |
+| Admin workflows | Configuration, users, roles and notifications | Pending |
+| Security | Authorization, logging, TLS and dependency review | Pending |
+| Data safety | Coordinated backup and successful restore test | Pending |
+| Upgrade behavior | Staging package update and frontend re-overlay | Pending |
+| Rollback | Previous package strategy, frontend copy and data recovery plan | Pending |
+| Approval | Technical owner and business owner acceptance | Pending |
 
-For each changed file:
+A successful frontend build alone is not sufficient to approve a production release.
 
-- Determine whether upstream changes are security fixes, bug fixes, refactors, schema changes or feature changes.
-- Identify any Rizeon customization that touches the same code.
-- Prefer adopting upstream security fixes while preserving documented Rizeon behavior.
-- Avoid broad conflict resolutions such as accepting all upstream or all local changes.
-- Review generated lockfiles and dependency changes deliberately.
+## 6. Branch and integration strategy
 
-### Phase 4 — validation gates
+- Keep `main` as the approved RizeON source baseline.
+- Use `feature/*` for frontend/product work.
+- Use `integration/upstream-<release>` for evaluating upstream source changes.
+- Keep documentation changes isolated where practical.
+- Do not directly merge a moving upstream branch into production code.
+- Pin the release tag/commit used for each compatibility assessment.
 
-Minimum test gates:
+Because the recorded comparison had no common ancestor, determine source provenance before normal merge/rebase operations. For the current frontend-overlay production model, upstream package updates can be managed through APT without merging the backend repository into RizeON; the frontend still requires compatibility testing.
 
-1. Static checks, linting and clean backend/frontend builds.
-2. Backend unit and integration tests.
-3. Frontend Cypress tests and critical user journeys.
-4. Fresh installation.
-5. Upgrade from a representative Rizeon database snapshot.
-6. Submission and recipient access tests.
-7. Historical report and attachment decryption.
-8. Access grant/revoke/transfer and tenant-isolation tests.
-9. Authentication, TOTP and session tests.
-10. Logging/privacy review.
-11. Backup and restore rehearsal.
-12. Staging deployment and business acceptance.
+## 7. Rollback and data protection
 
-A passing build is not sufficient for a whistleblowing platform release.
+A complete recovery set may require:
+- database;
+- report attachments and other persistent files;
+- configuration;
+- encryption keys/recovery material;
+- the previous frontend build;
+- package version and installation source information.
 
-## 6. Release decision template
+A tar archive existing on disk does not prove it is consistent, encrypted, restorable or complete. Use GlobaLeaks-supported backup guidance where available and perform a restore rehearsal on an isolated server. Treat database rollback separately from code/frontend rollback, especially after migrations or new submissions.
 
-Complete this section for each proposed upstream integration:
+## 8. Current decision
 
-| Field | Value |
-|---|---|
-| Rizeon source commit | Pending |
-| Upstream release tag | Pending |
-| Upstream commit SHA | Pending |
-| Integration branch | Pending |
-| Database migration required | Pending |
-| Crypto/data format changes | Pending |
-| Customizations affected | Pending |
-| Backend test result | Pending |
-| Frontend test result | Pending |
-| Historical report/attachment test | Pending |
-| Backup/restore test | Pending |
-| Security review | Pending |
-| Staging acceptance | Pending |
-| Rollback owner and plan | Pending |
-| Final decision | Not approved |
+**No upstream integration or production upgrade is approved by this document.**
 
-## 7. Rollback and data safety
-
-- Back up the database, uploaded files, configuration, and all required encryption/key material as one coordinated recovery set.
-- Verify that the backup can be restored; the existence of a backup file is not proof of recoverability.
-- Keep code rollback and database rollback decisions separate. A migration may be irreversible or may have changed data.
-- Never discard the only copy of old code or keys while reports encrypted under older formats still exist.
-- Define who can authorize rollback and how submissions received during the release window will be handled.
-
-## 8. Current conclusion
-
-Rizeon is not yet certified compatible with the observed upstream stable commit. The primary blocker is the missing shared Git ancestor and the absence of a validated file-level comparison. The next engineering task is to establish source provenance and build the customization register, not to merge upstream immediately.
+The immediate priority is to capture production package/version evidence, match the deployed frontend to a source commit, and build an API compatibility test checklist. This is the correct scope for the currently described architecture.
