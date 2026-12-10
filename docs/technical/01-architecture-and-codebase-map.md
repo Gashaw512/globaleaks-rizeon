@@ -1,207 +1,220 @@
-# Rizeon Architecture and Codebase Map
+# RizeON Architecture and Codebase Map
 
-**Document status:** Initial source-based baseline  
-**Baseline branch:** `main`  
-**Baseline commit:** `7e39533823d747451d7f94936d816046466f4e0a`  
+**Status:** Architecture baseline incorporating the supplied production and WSL2 operating guide  
+**Repository baseline:** `main` at `7e39533823d747451d7f94936d816046466f4e0a`  
 **Prepared:** 2026-12-10  
-**Review status:** Architecture map started; runtime/deployment and end-to-end flow verification remain open.
+**Assurance:** Production topology is based on the operator-provided deployment guide; source/runtime version matching is not yet independently verified.
 
-## 1. Purpose and scope
+## 1. Executive architecture statement
 
-This document gives maintainers a practical map of the Rizeon repository, a GlobaLeaks-derived whistleblowing application. It identifies major code areas and the likely impact of changes. It is not a complete runtime architecture, threat model, or production deployment specification.
+RizeON currently has two distinct operating environments:
 
-The current Git baseline identifies the repository's top-level structure, but the comparison against upstream did not produce a common ancestor. Consequently, this document does not claim that every item described as inherited or customized has been established by a reliable Git diff.
+1. **Production:** Ubuntu 24.04.4 LTS, using the official GlobaLeaks APT package for the backend/runtime, service management and application data. RizeON branding is built from the repository's client source and deployed as frontend static assets into the package-managed client directory.
+2. **Development:** a source checkout on a Windows workstation using Ubuntu WSL2. The developer starts the GlobaLeaks backend from the repository's Python environment and builds/tests the client separately.
 
-## 2. Repository identity and baseline
+The production backend is therefore **not described as a custom backend deployment**. The current documented customization boundary is primarily the frontend. The Git repository contains backend source, but that alone does not prove the production server runs that backend source or that it matches the installed APT package version.
 
-| Item | Recorded value |
-|---|---|
-| Rizeon repository | `Gashaw512/globaleaks-rizeon` |
-| Local branch | `main` |
-| Local commit | `7e39533823d747451d7f94936d816046466f4e0a` |
-| Origin | `https://github.com/Gashaw512/globaleaks-rizeon.git` |
-| Upstream | `https://github.com/globaleaks/globaleaks-whistleblowing-software.git` |
-| Upstream tracking ref inspected | `upstream/stable` |
-| Upstream commit observed | `7deaf4ff8be0d5198aeaaae09bd28839d8258a93` |
-| Upstream version description observed | `v5.0.101-docker-46-g7deaf4ff8` |
-| Working tree at baseline capture | Clean; `main...origin/main` |
-| Common ancestor reported | Empty / not found |
+The frontend and backend are separate deployable layers, but not independent applications: the frontend depends on compatible backend APIs, authentication/session behavior, response schemas and static asset conventions.
 
-The blank common ancestor is a blocking limitation for ordinary range-based customization analysis. Do not interpret an empty `git diff BASE..main` as proof that Rizeon contains no changes.
-
-## 3. High-level architecture
-
-The repository is organized as a backend application, a browser client, supporting packaging/deployment material, brand assets, documentation, and development scripts.
+## 2. Production logical architecture
 
 ```text
-Rizeon
-├── backend/       Python application, REST handlers, models, persistence,
-│                  jobs, services, authentication and cryptographic utilities
-├── client/        Angular/TypeScript browser application and static assets
-├── brand/         Brand assets and related material
-├── debian/        Debian packaging and service integration
-├── docker/        Container build/runtime material
-├── documentation/ Product and operator documentation
-├── keys/          Repository key material; inspect contents and handling
-├── scripts/       Development, build, maintenance and packaging scripts
-├── .github/       GitHub workflows and repository automation
-├── LICENSES/      License texts and third-party license material
-└── README.md      Project overview and contributor links
+                 Whistleblowers / Recipients / Administrators
+                                  |
+                                HTTPS
+                                  |
+                       Ubuntu 24.04.4 LTS
+                           172.16.23.22
+                                  |
+                       Official GlobaLeaks APT
+                    +-----------------------------+
+                    | GlobaLeaks service/runtime   |
+                    | Python backend and APIs     |
+                    | Database integration        |
+                    | Background services/jobs   |
+                    | Packaged client directory  |
+                    +-----------------------------+
+                                  |
+                     RizeON frontend static assets
+                     deployed into packaged client
+                                  |
+                 /var/globaleaks + /etc/globaleaks
+                  reports, attachments, DB, config,
+                    logs, temporary and key material
 ```
 
-This is a repository-level map. It does not imply that every deployment uses Docker, Debian packages, or every script.
+### 2.1 Production facts supplied by the operator
 
-## 4. Backend map
+| Item | Documented value |
+|---|---|
+| OS | Ubuntu 24.04.4 LTS |
+| Server address | 172.16.23.22 |
+| Installation model | Official GlobaLeaks APT package |
+| Service name | `globaleaks` |
+| Backend package path | `/usr/lib/python3/dist-packages/globaleaks` |
+| Packaged frontend path | `/usr/share/globaleaks/client` |
+| Application data | `/var/globaleaks` |
+| Configuration | `/etc/globaleaks` |
+| Documented external ports | 80/TCP and 443/TCP |
+| SSH management | 22/TCP |
+| First-initialization URL in guide | `https://172.16.23.22:8443` |
 
-### 4.1 Application lifecycle and settings
+**Port clarification required:** the deployment notes identify 80/443 as production web ports but also identify 8443 for first initialization. These may describe different phases or a different listener arrangement. Confirm actual listeners, reverse-proxy/TLS topology and firewall policy on the server before treating all of these as current production exposure.
 
-- `backend/globaleaks/backend.py`: Twisted application service lifecycle. It initializes or migrates the database, binds configured HTTP/TLS sockets, refreshes tenant state, starts background jobs and services, and stops them during shutdown.
-- `backend/globaleaks/settings.py`: runtime defaults and filesystem paths. The inspected source defines defaults such as bind addresses/ports, working directory, database URI setup, client asset discovery, log paths, and development-mode behavior.
-- `backend/globaleaks/state.py`: shared application/tenant state (inspect when changing global state or service initialization).
-- `backend/globaleaks/orm.py`: ORM and transaction integration.
+### 2.2 Production component responsibilities
 
-**Change impact:** startup, settings, database initialization, socket binding, background jobs, and shutdown changes can affect every deployment. Treat them as high-impact.
-
-### 4.2 Database and domain models
-
-- `backend/globaleaks/db/`: database creation, version detection, migrations and data updates.
-- `backend/globaleaks/models/`: SQLAlchemy models, configuration descriptions, enums, profiles, properties and serializers.
-- `backend/globaleaks/orm.py`: session/transaction helpers.
-
-**Change impact:** model and migration changes affect existing installations and stored reports. Every schema change requires migration tests against both a fresh database and a copy of a representative existing database.
-
-### 4.3 Request handling and REST API
-
-- `backend/globaleaks/rest/`: REST API routing/request infrastructure.
-- `backend/globaleaks/handlers/`: request handlers grouped by functional role and feature. The inspected tree includes areas such as `admin`, `analyst`, `auth`, `custodian`, and whistleblower/recipient handlers.
-- `backend/globaleaks/handlers/base.py`: shared handler behavior and role/permission enforcement (review before changing request authorization).
-- `backend/globaleaks/handlers/whistleblower/`: whistleblower-facing submission and attachment flows.
-- `backend/globaleaks/handlers/recipient/`: recipient-facing report access and related operations.
-- `backend/globaleaks/handlers/admin/`: administrative configuration and file-management operations.
-
-**Change impact:** handlers are security boundaries. Validate authentication, role checks, tenant scoping, report ownership, permission checks, audit logging, and error behavior for each changed endpoint.
-
-### 4.4 Cryptography, temporary files and filesystem
-
-- `backend/globaleaks/utils/crypto.py`: password-derived keys, hashes, asymmetric encryption, symmetric encryption, and versioned streaming encryption.
-- `backend/globaleaks/utils/securetempfile.py`: encrypted temporary-file abstraction using a ChaCha20 stream cipher.
-- `backend/globaleaks/utils/fs.py`: filesystem utilities and path checks.
-- Report attachments and metadata are handled by whistleblower/recipient flows and storage utilities.
-
-**Change impact:** changes to crypto formats, key wrapping, serialization, or attachment storage may make historical reports unreadable. Require backward-compatibility fixtures and restore/decryption tests before release.
-
-### 4.5 Background jobs and services
-
-- `backend/globaleaks/jobs/`: scheduled/background processing.
-- `backend/globaleaks/services/`: supporting services; the inspected application lifecycle starts the Tor service.
-- Notifications, cleanup, expiration and other asynchronous behavior should be traced through the job registry before modification.
-
-**Change impact:** asynchronous failures may not appear in the immediate HTTP response. Include job health, retry behavior, and log review in testing.
-
-## 5. Browser client map
-
-The inspected `client/package.json` identifies an Angular 21 application using TypeScript, RxJS, Bootstrap, translation tooling, Cypress, and `patch-package`.
-
-- `client/app/main.ts`: browser application entry point.
-- `client/app/src/`: main application source tree.
-- `client/app/css/`: styles.
-- `client/app/assets/`, `images/`, `fonts/`: static resources.
-- `client/app/viewer/`: viewer-related client code.
-- `client/app/workers/`: web workers.
-- `client/package.json`: frontend dependencies and scripts. The inspected manifest reports package version `5.0.95`; do not assume this equals the backend or deployment release version without checking the release/build process.
-
-The exact feature-module and route map should be expanded from `client/app/src` during a dedicated frontend review.
-
-## 6. Build, packaging and operations
-
-- `.github/workflows/`: CI automation; inspect actual workflow files and recent run results before treating CI as a release gate.
-- `debian/`: Debian package/service integration.
-- `docker/`: container build/runtime configuration.
-- `scripts/`: helper scripts.
-- `documentation/`: upstream/product/operator documentation.
-- `keys/`: inspect key files, formats, permissions, and whether any are development-only. Never copy private keys into this document.
-
-A deployment-specific runbook must separately record the actual service manager, runtime user, ports, database type, storage paths, TLS termination, backup paths, and secret/key custody. Repository defaults are not proof of production settings.
-
-## 7. Important data flows to map and test
-
-1. **Submission:** browser questionnaire → REST submission handlers → report/domain models → encrypted or otherwise protected persistence, depending on configuration and code path.
-2. **Attachment upload:** browser upload → temporary upload handling → attachment registration/storage → report attachment retrieval/decryption by an authorized recipient.
-3. **Recipient access:** authentication → role/permission checks → report authorization → key recovery/decryption → response serialization.
-4. **Access changes:** grant/revoke/transfer recipient access → key rewrapping where applicable → audit event and notification.
-5. **Administration:** administrative handlers → configuration/model updates → filesystem assets and tenant configuration.
-6. **Background processing:** scheduled jobs → expiration/notifications/maintenance → logs and state changes.
-
-These are the principal flows to trace; this document does not certify every branch or configuration path.
-
-## 8. Security-sensitive change zones
-
-| Zone | Why it is sensitive | Minimum review |
+| Component | Responsibility | Ownership/update source |
 |---|---|---|
-| Submission and identity handling | Whistleblower confidentiality | Data-flow review, identity separation, access tests |
-| Authentication and sessions | Unauthorized account access | Login, MFA/TOTP, session expiry, brute-force controls |
-| Recipient authorization | Unauthorized report disclosure | Positive and negative access tests, tenant isolation |
-| Cryptographic utilities | Confidentiality and historical readability | Format compatibility, key recovery, tamper tests |
-| Attachments/filesystem | Evidence confidentiality and integrity | Storage permissions, traversal checks, cleanup, restore |
-| Database/migrations | Data loss or exposure | Upgrade/downgrade strategy, backup/restore, migration tests |
-| Logging/notifications | Metadata or identity leakage | Redaction review, recipient validation, operational tests |
-| Client rendering | XSS and unsafe content handling | Sanitization, CSP, dependency review |
+| GlobaLeaks backend/runtime | REST API, business logic, authentication, report handling, database access and background processing | Official APT package, per supplied deployment guide |
+| Database and application state | Stores application data and report-related records | Managed by GlobaLeaks under application data |
+| RizeON frontend | Browser UI, branding, client-side workflows and presentation | Built from RizeON repository's `client/` |
+| Configuration | Runtime settings and deployment configuration | `/etc/globaleaks` |
+| Persistent application data | Database, reports, attachments, logs, temporary data and encryption material as described by operator | `/var/globaleaks` |
+| TLS/network edge | HTTPS entry and HTTP redirect/serving, exact topology to verify | Production host/proxy/package configuration |
 
-## 9. Maintainer workflow when returning to the repository
+## 3. Development architecture: Windows + WSL2
 
-Run these commands before making changes:
+The development environment is separate from production:
 
-```bash
-cd ~/globaleaks-whistleblowing-software
-
-git status --short --branch
-git branch --show-current
-git remote -v
-git --no-pager log -1 --oneline
-git fetch origin
-git fetch upstream --tags
+```text
+Windows workstation
+       |
+       +-- Browser: https://localhost:8443
+       |
+       +-- Windows Firewall / WSL networking
+                    |
+              Ubuntu WSL2
+                    |
+       ~/globaleaks-whistleblowing-software
+                    |
+          backend/ Python environment
+          bin/globaleaks -z -n --ip 0.0.0.0
+                    |
+             local test backend
+                    |
+          client/ frontend source
+                    |
+             Grunt build
+                    |
+             build/ output
 ```
 
-Then:
-
-1. Confirm the working tree is clean; preserve or commit existing work before switching branches.
-2. Read the relevant architecture section and customization register.
-3. Identify the exact handler, model, serializer, client component, migration and tests involved.
-4. Check the relevant upstream release/tag and release notes.
-5. Create a feature or upstream-integration branch; do not experiment on the deployable branch.
-6. Implement the smallest coherent change.
-7. Run focused tests, then the full relevant test/build suite.
-8. Review anonymity, authorization, encryption, logs, storage and migration impact.
-9. Update these documents and record evidence.
-10. Promote only after review, staging validation, backup and rollback planning.
-
-Useful short-output commands:
+The documented WSL startup command is:
 
 ```bash
-git --no-pager log -15 --oneline
-git --no-pager diff --stat
-git --no-pager status --short --branch
+cd ~/globaleaks-whistleblowing-software/backend
+source env/bin/activate
+bin/globaleaks -z -n --ip 0.0.0.0
 ```
 
-## 10. Open work
+The `--ip 0.0.0.0` binding makes the process listen on all IPv4 interfaces available in that environment. It is useful for Windows-to-WSL access but is broader than loopback-only binding. Use it only in the trusted development environment, and restrict Windows Firewall exposure to the intended interface/source. Do not copy this development binding into production without an explicit network design.
 
-- [ ] Map all frontend feature modules, routes, services and API clients.
-- [ ] Map every REST route to its handler, role check, serializer and tests.
-- [ ] Trace report and attachment storage paths end to end.
-- [ ] Record actual deployment topology and secret/key custody.
-- [ ] Identify Rizeon-only code using a valid historical baseline or explicit source review.
-- [ ] Add architecture diagrams only after the data flows have been verified.
+The optional launcher described by the operator is `~/start-globaleaks.sh`; it activates the backend virtual environment and starts the same command. Its hard-coded home path must be adjusted if the Linux username or checkout path changes.
 
-## 11. Source references
+## 4. Repository code map
 
-The map was prepared against the Rizeon `main` tree at the baseline commit above, including:
+The GitHub repository `Gashaw512/globaleaks-rizeon` contains both backend and frontend source. Production deployment notes currently describe only the frontend as the customized layer.
 
-- `backend/globaleaks/backend.py`
-- `backend/globaleaks/settings.py`
-- `backend/globaleaks/db/`
-- `backend/globaleaks/models/`
-- `backend/globaleaks/handlers/`
-- `backend/globaleaks/utils/crypto.py`
-- `backend/globaleaks/utils/securetempfile.py`
-- `client/package.json`
-- `client/app/`
+| Repository path | Role | Production relationship |
+|---|---|---|
+| `backend/` | Python backend source, handlers, models, utilities and migrations | Present in repo; not established as the source installed on production |
+| `client/` | Browser application source and build configuration | Source for RizeON frontend build, per operator guide |
+| `brand/` | Brand assets | Inspect whether included by the frontend build |
+| `documentation/` | Product/developer documentation | Documentation source |
+| `debian/` | Debian packaging material | Not necessarily used by the production APT install |
+| `docker/` | Container build/runtime material | Not the documented production installation model |
+| `scripts/` | Development/build/maintenance scripts | Inspect before use |
+| `keys/` | Key-related repository material | Inspect contents and provenance; never assume production secrets belong here |
+| `.github/` | CI and repository automation | Source quality/release automation |
+
+### 4.1 Backend source areas
+
+- `backend/globaleaks/backend.py`: application lifecycle and service startup/shutdown.
+- `backend/globaleaks/settings.py`: runtime defaults and paths.
+- `backend/globaleaks/db/`: database initialization and migrations.
+- `backend/globaleaks/models/`: database/domain models and serializers.
+- `backend/globaleaks/rest/`: REST infrastructure.
+- `backend/globaleaks/handlers/`: role- and feature-oriented API handlers.
+- `backend/globaleaks/utils/crypto.py`: cryptographic helpers and streaming formats.
+- `backend/globaleaks/utils/securetempfile.py`: temporary-file abstraction.
+- `backend/globaleaks/jobs/` and `services/`: background work and services.
+
+### 4.2 Frontend source areas
+
+The inspected client manifest identifies an Angular/TypeScript frontend with Grunt-based build workflow in the operator's deployment notes. Verify current package scripts and build output before changing commands. The operator reports that `grunt build` produces deployable files under a build directory.
+
+Frontend build inputs and generated output must be distinguished:
+- Source: tracked client files in the repository.
+- Dependencies: package manifests and lockfiles.
+- Generated output: build directory, not the authoritative source.
+- Production target: `/usr/share/globaleaks/client`, package-managed and therefore liable to be replaced by package upgrades.
+
+## 5. Interface boundary and compatibility
+
+The main contract between the RizeON frontend and the official GlobaLeaks backend is the backend's HTTP API and its expected static-client integration. Frontend-only customization is lower risk than backend modification, but it can still fail if upstream changes:
+- API paths, request/response schemas or validation rules;
+- authentication, session or CSRF behavior;
+- role/permission semantics;
+- translation keys, route names or frontend runtime configuration;
+- asset paths, service-worker behavior or build conventions.
+
+Therefore, every frontend release must be tested against the exact backend package version installed in production, not merely against whichever backend happens to be in the developer checkout.
+
+## 6. Production paths and handling rules
+
+| Path | Documented contents | Handling rule |
+|---|---|---|
+| `/usr/lib/python3/dist-packages/globaleaks` | Package-installed backend | Do not patch manually; package updates may overwrite changes |
+| `/usr/share/globaleaks/client` | Packaged client static files | Backup before replacing; package upgrades may overwrite branding |
+| `/var/globaleaks` | Database, reports, attachments, files, logs, temporary data and encryption material (operator description) | Critical persistent data; never delete casually; backup/restore as a coordinated set |
+| `/etc/globaleaks` | Configuration | Protect permissions and secrets; include in protected backup |
+| `/backup/globaleaks` | Operator's proposed backup location | Verify access controls, retention, encryption and off-host copy |
+
+## 7. Deployment lifecycle
+
+### Frontend-only release
+
+1. Develop and review client changes on the workstation.
+2. Install dependencies using the repository's documented/locked process.
+3. Run the frontend build and tests.
+4. Confirm generated output is complete and matches the target backend version.
+5. Back up the currently deployed client directory.
+6. Deploy the new static assets.
+7. Restart the service only if required by the tested deployment procedure.
+8. Verify HTTPS, login, submission, recipient workflows and browser console/network errors.
+9. Retain a rollback copy until acceptance.
+
+### Backend or package update
+
+Backend changes are not part of the current documented frontend-only deployment. Use the official package update process and a separate controlled change plan. Do not deploy a locally modified backend by copying files into the Python package directory.
+
+## 8. Key architectural risks
+
+| Risk | Consequence | Management control |
+|---|---|---|
+| Frontend/backend version mismatch | Broken workflows or security controls | Record exact APT package version and test client against it |
+| Package upgrade overwrites branding | RizeON UI disappears or reverts | Rebuild/redeploy reviewed frontend after upgrade |
+| Backend source differs from production package | Incorrect assumptions during development | Record package version, source tag/commit and build provenance |
+| Backup omits keys or attachments | Permanent data loss or unreadable reports | Coordinated backup and restore test |
+| 8443/443 topology misunderstood | Exposure or service outage | Verify listeners, proxy and firewall on host |
+| WSL binds to all interfaces | Unintended development service exposure | Restrict firewall and avoid public/LAN exposure |
+| Manual production backend edits | Unmanaged drift and failed package upgrades | Keep production backend package-managed |
+
+## 9. Open verification items
+
+- [ ] Record installed GlobaLeaks package version and package origin on production.
+- [ ] Establish the exact upstream source tag/commit corresponding to that package.
+- [ ] Record the RizeON frontend source commit and build artifact hash deployed to production.
+- [ ] Verify actual listening ports and whether a reverse proxy is present.
+- [ ] Verify whether the package's own frontend is replaced entirely or selectively overlaid.
+- [ ] Confirm whether production uses the same backend configuration as the WSL test environment.
+- [ ] Map the complete frontend API usage against the production backend version.
+- [ ] Verify backup encryption, off-host storage, retention and restore procedure.
+
+## 10. Related documents
+
+- [Production Deployment and Operations Guide](05-production-deployment-and-operations.md)
+- [WSL2 Development Environment Guide](06-wsl2-development-environment.md)
+- [Customization Register](02-customization-register.md)
+- [Upstream Compatibility Matrix](03-upstream-compatibility-matrix.md)
+- [Security and Cryptography Register](04-security-and-cryptography-register.md)
