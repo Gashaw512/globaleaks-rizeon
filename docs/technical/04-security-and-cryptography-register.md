@@ -1,163 +1,151 @@
-# Rizeon Security and Cryptography Register
+# RizeON Security and Cryptography Register
 
-**Document status:** Source-level baseline; not a security audit or penetration-test report  
-**Baseline branch:** `main`  
-**Baseline commit:** `7e39533823d747451d7f94936d816046466f4e0a`  
+**Status:** Source-level inventory plus production-control checklist; not a security audit  
+**Source baseline:** RizeON `main` at `7e39533823d747451d7f94936d816046466f4e0a`  
+**Production model:** Official GlobaLeaks APT package with RizeON frontend overlay, as described by the operator  
 **Prepared:** 2026-12-10
 
-## 1. Purpose and assurance boundary
+## 1. Assurance boundary
 
-This register records security-relevant mechanisms visible in the Rizeon source and identifies operational controls that still require evidence.
+This document combines source observations with the supplied production operating model. It does not certify the production server or establish that every cryptographic feature observed in the repository is present in the installed APT package.
 
-It does not certify the deployed system, database, backup environment, infrastructure, administrator practices, or complete end-to-end cryptographic design. Source code containing an encryption function does not prove that every sensitive field or file is encrypted in every configuration and code path.
+The production backend is package-managed. Confirm its exact version and source provenance before applying source-level observations from the Git repository to the live service.
 
-## 2. Cryptographic inventory
+## 2. Cryptographic source inventory
 
-| Mechanism | Source observation | Purpose | Important qualification |
+| Mechanism | Source observation | Purpose | Qualification |
 |---|---|---|---|
-| XChaCha20-Poly1305 SecretStream | `backend/globaleaks/utils/crypto.py` defines optional libsodium SecretStream bindings and a v2 streaming format | Authenticated streaming encryption for supported file streams | Availability depends on libsodium/PyNaCl bindings; confirm deployed runtime support and test ciphertext compatibility |
-| XSalsa20-Poly1305 SecretBox | Same file; legacy streaming v1 and message-level symmetric operations | Authenticated symmetric encryption | Legacy format remains relevant for existing data; preserve decrypt compatibility |
-| Curve25519 key pairs and SealedBox | Same file imports PyNaCl `PrivateKey`, `PublicKey`, `SealedBox` | Asymmetric protection / wrapping of data keys | Review exact call sites, key ownership and lifecycle; do not call this RSA or AES |
-| Argon2id | Same file imports `nacl.pwhash.argon2id`; inspected defaults use opslimit 16 and memlimit (2^{27}) bytes (128 MiB) | Password-based key derivation | This is a KDF, not an encryption algorithm or a password hash format by itself; benchmark on production hardware |
-| SHA-256 | `sha256()` helper in same file | Hashing / integrity-related identifiers | Hashing is not encryption; inspect each use to determine whether it is suitable for that purpose |
-| TOTP (RFC 6238) | `pyotp.TOTP` verification with 30-second step and `valid_window=1` | Time-based one-time password verification | Authentication factor, not encryption; review enrollment, recovery, rate limits and clock synchronization |
-| ChaCha20 stream cipher | `backend/globaleaks/utils/securetempfile.py` | Temporary-file confidentiality | This class uses the low-level ChaCha20 stream cipher without an AEAD authentication tag in the inspected implementation. Do not describe it as authenticated encryption. |
+| XChaCha20-Poly1305 SecretStream | `backend/globaleaks/utils/crypto.py` includes v2 streaming format support | Authenticated streaming encryption for supported files | Confirm runtime bindings and production package version |
+| XSalsa20-Poly1305 SecretBox | Same file includes legacy streaming v1 and symmetric operations | Authenticated symmetric encryption | Preserve legacy decryption for existing data |
+| Curve25519 / SealedBox | PyNaCl `PrivateKey`, `PublicKey`, `SealedBox` operations | Asymmetric protection / wrapping of data keys | Not RSA or AES; verify key custody and lifecycle |
+| Argon2id | PyNaCl Argon2id; inspected defaults use 16-byte salt and 32-byte output | Password-based key derivation | KDF, not encryption; defaults observed as 128 MiB memory and opslimit 16 |
+| SHA-256 | Hash helper | Hashing | Not encryption; suitability depends on use |
+| TOTP / RFC 6238 | PyOTP TOTP with 30-second step and one-step verification window | Multi-factor authentication | Requires enrollment, recovery, rate-limit and clock controls |
+| ChaCha20 stream cipher | `backend/globaleaks/utils/securetempfile.py` | Temporary-file confidentiality | Inspected class does not show an AEAD authentication tag; do not describe as authenticated encryption |
 
-### 2.1 Streaming file format observations
+## 3. Streaming encryption observations
 
-The inspected `crypto.py` defines:
+The inspected repository source defines a versioned stream format:
+- magic marker `GCE\\x00`;
+- v2 stream using libsodium SecretStream / XChaCha20-Poly1305;
+- legacy v1 chunked SecretBox handling;
+- random 32-byte data key and header/nonce material;
+- asymmetric protection of the stream data key.
 
-- `MAGIC = b'GCE\\x00'`
-- `VERSION_V2 = 2`
-- v2 uses libsodium SecretStream with XChaCha20-Poly1305 and a final-frame tag.
-- v1 uses chunked NaCl `SecretBox` encryption.
-- The streaming object creates a random 32-byte data key and a 16-byte partial nonce.
-- The data key is asymmetrically encrypted for the supplied user/report public key and stored in the stream header.
-- The decryptor recognizes the v2 magic/version and otherwise attempts the legacy v1 header.
+The decrypt path distinguishes v2 from legacy v1. Historical ciphertext compatibility is therefore a release requirement. The deployed APT package must be checked independently to confirm which formats it supports.
 
-This means legacy ciphertext support is an important upgrade requirement. A runtime without SecretStream support cannot decrypt v2 files through this code path and raises an error.
+## 4. Report, attachment and key handling
 
-### 2.2 Key derivation and key handling observations
+Previously inspected source paths include:
+- `backend/globaleaks/handlers/whistleblower/submission.py`: report key and protected report-field handling.
+- `backend/globaleaks/handlers/whistleblower/attachment.py`: selected attachment metadata encryption when a report crypto public key is present.
+- `backend/globaleaks/handlers/whistleblower/wbtip.py`: report-key-based attachment download/decryption path, to be revalidated end-to-end.
+- `backend/globaleaks/handlers/recipient/rtip.py`: recipient access and key handling, including previously observed transfer/rewrapping logic, to be revalidated.
+- `backend/globaleaks/handlers/admin/file.py`: administrative file handling is separate; do not assume it uses report attachment encryption.
 
-The inspected implementation uses 16-byte salts and derives 32-byte values with Argon2id. The default memory cost is 128 MiB and the operation limit is 16. The implementation serializes higher-memory KDF calls behind a lock to avoid concurrent memory pressure.
+The operator describes `/var/globaleaks` as containing database, attachments, reports, files, logs, temporary data and encryption material. This is an operator-provided path/content description, not independent filesystem verification.
 
-The source also includes key-pair generation using Curve25519 and recovery-key functions. The full operational lifecycle still needs to be documented: where private keys are stored, who can access them, how recovery is performed, how rotation works, and how backups protect key availability.
+**Do not claim** that all database fields, files, logs, temporary files, backups or metadata are encrypted. Encryption depends on the actual data type, code path, configuration and storage layer.
 
-### 2.3 Temporary-file encryption qualification
+## 5. Production security architecture and control responsibilities
 
-`SecureTemporaryFile` creates a ChaCha20 cipher using random 32-byte key material and a 16-byte nonce, then encrypts/decrypts through streaming contexts. The inspected class does not add an authentication tag or an AEAD construction.
+| Area | Documented arrangement | Required control |
+|---|---|---|
+| Backend installation | Official GlobaLeaks APT package | Keep package-managed; monitor security updates and record version |
+| Backend files | `/usr/lib/python3/dist-packages/globaleaks` | Do not edit manually |
+| Frontend overlay | `/usr/share/globaleaks/client` | Review source/build; deploy controlled artifacts; retain rollback |
+| Persistent state | `/var/globaleaks` | Protect permissions; backup and restore as a consistent set |
+| Configuration | `/etc/globaleaks` | Restrict access; do not commit secrets |
+| Network | Operator lists 80/443 and SSH 22; 8443 also appears in first-init notes | Verify actual listeners and firewall; expose only required ports |
+| TLS | HTTPS is documented | Verify certificate, renewal, TLS policy and any reverse proxy |
+| Backup | Proposed tar of `/var/globaleaks` and `/etc/globaleaks` | Protect archive, verify consistency, encrypt, off-host copy and restore test |
+| Development | WSL2 listener `0.0.0.0:8443` | Keep isolated; restrict Windows Firewall; never expose test service publicly |
 
-Treat this as a temporary confidentiality mechanism, not as an integrity-protected evidence format. Review the threat model for local filesystem attackers, crash recovery, partial writes, file permissions, cleanup and key lifetime. Do not reuse this abstraction for persistent evidence without a separately reviewed authenticated design.
+## 6. Security controls requiring evidence
 
-## 3. Report and attachment protection
+| ID | Control | Risk / question | Evidence needed |
+|---|---|---|---|
+| SEC-001 | Production package provenance | Is installed backend version known and supported? | `dpkg-query` output and package origin |
+| SEC-002 | Report confidentiality | Which fields are encrypted in the installed version and configuration? | Data-flow review and configuration evidence |
+| SEC-003 | Attachment confidentiality | Are all report attachment paths protected at rest? | Upload-to-storage and download trace |
+| SEC-004 | Legacy decryption | Can historical reports/files still be decrypted after upgrades? | Versioned test fixtures and restore test |
+| SEC-005 | Temporary files | Does temporary storage require integrity protection? | Threat model, permissions and lifecycle test |
+| SEC-006 | Key custody | Where are private/recovery keys stored, who can access them? | Key inventory and access policy |
+| SEC-007 | Key backup | Are keys included in recoverable protected backups? | Restore rehearsal including historical decryption |
+| SEC-008 | Database/backups | Are disks and archives encrypted at rest? | Host/storage configuration and backup policy |
+| SEC-009 | Recipient authorization | Can revoked/unauthorized users access reports? | Negative permission tests |
+| SEC-010 | MFA/TOTP | Are enrollment, recovery and rate limits appropriate? | Authentication test results |
+| SEC-011 | Logging | Could app, proxy, OS or mail logs expose identities or credentials? | Sanitized log review across layers |
+| SEC-012 | Network/TLS | Are 80/443/8443 listeners and TLS termination understood? | Listener, firewall and TLS inspection |
+| SEC-013 | Frontend integrity | Can unreviewed frontend assets be deployed? | Artifact provenance, hashes and approval |
+| SEC-014 | Backup resilience | Are backups consistent, protected and restorable? | Successful isolated restore |
+| SEC-015 | Dependency security | Are vulnerable packages identified and updated? | Dependency inventory and vulnerability review |
+| SEC-016 | Retention/deletion | Do deletion policies cover database, files, logs and backups? | Retention policy and deletion test |
 
-The following code paths were inspected at the recorded source baseline:
+## 7. Backup and restore security
 
-- `backend/globaleaks/handlers/whistleblower/submission.py`: contains report decryption logic. The visible flow unwraps a report key and decrypts protected report fields such as questionnaire answers and whistleblower identity when those fields are present in encrypted form.
-- `backend/globaleaks/handlers/whistleblower/attachment.py`: attachment registration encrypts selected metadata fields (`name`, `type`, `size`) when the report has a crypto public key.
-- `backend/globaleaks/handlers/whistleblower/wbtip.py`: previously inspected flow used report-key-based streaming decryption for attachment retrieval; revalidate the entire file and route before relying on this statement operationally.
-- `backend/globaleaks/handlers/recipient/rtip.py`: previously inspected recipient access operations included grant/revoke/transfer logic; revalidate the key transfer/rewrapping behavior and authorization boundary.
-- `backend/globaleaks/handlers/admin/file.py`: administrative assets/configuration files follow a separate upload/storage path. Do not assume they use the same report attachment encryption scheme.
+The supplied guide proposes:
 
-**Important:** protection is conditional on configuration and code path. The source evidence above does not establish that all database columns, all uploads, admin files, logs, exports, backups, temporary files or filesystem metadata are encrypted.
+```bash
+sudo tar -czf /backup/globaleaks-$(date +%F).tar.gz \
+  /var/globaleaks /etc/globaleaks
+```
 
-## 4. Security control register
+This is a useful example of what the operator has documented, but it must not be treated as a validated GlobaLeaks backup method. Before production reliance:
+- confirm the application is quiesced or use an officially supported consistent backup procedure;
+- verify database consistency and whether SQLite or another database is in use;
+- protect archive access because it may contain reports, identities, credentials or key material;
+- encrypt backups at rest and in transit;
+- keep an off-host copy with access controls and retention;
+- test restore on an isolated host;
+- verify that historical reports and attachments can be decrypted after restore.
 
-| ID | Control area | Current source observation | Risk / question | Required evidence |
-|---|---|---|---|---|
-| SEC-001 | Report encryption | Report-key and asymmetric encryption helpers exist | Which fields are encrypted in each configuration and lifecycle state? | Data classification and field-by-field flow map |
-| SEC-002 | Attachment encryption | Streaming v1/v2 mechanisms exist; attachment handlers use report key paths | Are all report attachment types encrypted at rest? | Upload-to-disk trace and storage inspection |
-| SEC-003 | Legacy decryption | v1 SecretBox and v2 SecretStream readers exist | Can all historical files still be read after dependency upgrades? | Versioned ciphertext fixtures and restore test |
-| SEC-004 | Temporary files | ChaCha20 stream cipher abstraction | No authentication tag is visible in this class | Threat-model review, filesystem isolation, lifecycle tests |
-| SEC-005 | Password KDF | Argon2id defaults: 128 MiB and opslimit 16 | Resource exhaustion or latency under load; migration compatibility | Benchmark, concurrency test, parameter/version documentation |
-| SEC-006 | MFA | TOTP verification with 30-second step and one-step window | Enrollment/recovery, replay and rate-limit controls need review | MFA lifecycle and abuse tests |
-| SEC-007 | Recipient access | Role/permission checks and access-management handlers exist | Can unauthorized or revoked recipients recover report data? | Negative authorization and revocation tests |
-| SEC-008 | Audit logging | Handlers call application audit logging in inspected flows | Could logs contain identity, report content, credentials or identifying metadata? | Log schema review and representative sanitized log samples |
-| SEC-009 | Key custody | Key generation and recovery helpers exist | Where are private keys and recovery material stored and backed up? | Key inventory, access policy, rotation/recovery procedure |
-| SEC-010 | Database protection | Database code enables SQLite secure-delete/auto-vacuum pragmas on creation | This is not equivalent to database-at-rest encryption or secure backup handling | Actual DB engine/config, disk encryption and backup review |
-| SEC-011 | Filesystem | File handlers use path checks in inspected operations | Are permissions, ownership, symlinks, mount options and cleanup correct? | Production filesystem inspection |
-| SEC-012 | Infrastructure privacy | Backend request class sets `log_ip_and_ua = False` in inspected source | Proxies, web servers, Tor, mail and external monitoring may still record metadata | End-to-end logging and network architecture review |
-| SEC-013 | Dependency security | Python and frontend dependency manifests exist | Vulnerable or unpinned dependencies may affect security | Lockfile/SBOM, vulnerability scan and update policy |
-| SEC-014 | Licensing/notices | Repository includes AGPL license and a `LICENSES/` directory | Additional terms and third-party notices require compliance review | Legal review and REUSE/license inventory |
+A backup of `/var/globaleaks` and `/etc/globaleaks` without a restore test is not a disaster-recovery guarantee.
 
-## 5. Threats that must be assessed
+## 8. Network and WSL2 safety
 
-1. **Whistleblower re-identification:** IP addresses, browser metadata, timestamps, email notifications, proxy logs, administrator access and report content can identify a source even if report fields are encrypted.
-2. **Unauthorized report access:** incorrect role checks, tenant scoping or recipient transfer can disclose confidential reports.
-3. **Key loss:** loss or corruption of private/recovery keys may make encrypted historical reports permanently inaccessible.
-4. **Evidence alteration or loss:** storage permissions, backup gaps, partial uploads, filesystem corruption and unverified restoration may affect evidence integrity and availability.
-5. **Metadata leakage:** filenames, content types, sizes, timestamps, notification content and logs may reveal sensitive information.
-6. **Resource exhaustion:** memory-hard password derivation, large uploads and background jobs require concurrency and capacity testing.
-7. **Upgrade incompatibility:** changes to crypto libraries or ciphertext formats may prevent historical report/attachment decryption.
-8. **Temporary-file exposure:** temporary storage must be isolated, permission-restricted and cleaned reliably; the inspected temporary cipher does not provide authenticated encryption.
+The development command `--ip 0.0.0.0` binds to all IPv4 interfaces. It solves a local WSL2 reachability problem but can expose the development service beyond localhost depending on WSL and Windows networking/firewall configuration.
 
-## 6. Operational controls that are not yet verified
+Controls:
+- use only on a trusted workstation;
+- scope the Windows Firewall rule to the intended profile/interface and source where possible;
+- do not port-forward the development listener to public networks;
+- use test data only;
+- do not reuse production secrets or real whistleblower records in WSL;
+- prefer loopback-only binding when Windows-to-WSL access is not required.
 
-The following must not be marked compliant until evidence is collected:
+Production port policy must be based on actual listener/proxy inspection, not copied from WSL instructions.
 
-- [ ] Production database encryption at rest.
-- [ ] Encryption of database backups and off-site copies.
-- [ ] Separate, access-controlled storage for encryption keys and recovery material.
-- [ ] Documented key rotation and emergency recovery procedure.
-- [ ] Tested restore of database, attachments, configuration and keys as a consistent set.
-- [ ] Least-privilege filesystem permissions for application, temporary and attachment directories.
-- [ ] Reverse-proxy, firewall, DNS, mail and monitoring logs reviewed for whistleblower metadata.
-- [ ] TLS configuration and certificate renewal verified on the actual deployment.
-- [ ] MFA enforced for privileged accounts where required by policy.
-- [ ] Admin and recipient access reviews, including leavers and role changes.
-- [ ] Vulnerability management and dependency update process.
-- [ ] Incident response and responsible disclosure process.
-- [ ] Retention/deletion policy validated against database, filesystem, backups and logs.
-- [ ] Evidence handling and chain-of-custody requirements defined and tested.
+## 9. Required security tests
 
-## 7. Required security test cases
-
-At minimum, maintain automated or documented tests for:
-
-- Encryption/decryption round trip for each supported message and streaming format.
-- Reading legacy v1 and current v2 attachment fixtures.
+- Encryption/decryption round trips for supported current and legacy formats.
 - Rejection of malformed, truncated and tampered ciphertext.
-- Correct behavior when SecretStream support is unavailable.
-- Report access by authorized recipient, unauthorized recipient, revoked recipient and a user from another tenant.
-- Grant/revoke/transfer access and historical report readability.
-- Submission with and without identity fields and with different questionnaire configurations.
-- Upload/download of multiple file types, large files and interrupted uploads.
-- Temporary-file cleanup after success, failure and process restart.
-- TOTP valid, invalid, expired and rate-limited cases.
-- Logs and notifications containing no passwords, secrets, full report bodies or unnecessary identifying metadata.
-- Backup restore including keys and historical encrypted files.
+- Historical report and attachment decryption after package update and restore.
+- Authorized, unauthorized and revoked recipient access.
+- Cross-tenant and role-boundary tests.
+- Anonymous submission and identity confidentiality checks.
+- Attachment upload/download, interrupted upload and cleanup tests.
+- TOTP lifecycle, recovery and rate limiting.
+- Review of application, system, proxy and mail logs for sensitive data.
+- Backup restore including configuration, key material and historical encrypted files.
+- TLS, firewall and exposed-port validation.
 
-## 8. Security review rules for code changes
+## 10. Security review rule
 
-Changes touching any of the following require explicit security review:
+Explicit security review is required for changes to:
+- authentication/session and MFA;
+- report submission and identity handling;
+- recipient/analyst authorization;
+- cryptographic utilities and key formats;
+- attachments and persistent storage;
+- database migrations;
+- logging and notifications;
+- production network, TLS and backup configuration.
 
-- `backend/globaleaks/utils/crypto.py`
-- `backend/globaleaks/utils/securetempfile.py`
-- submission, identity, attachment and recipient handlers
-- authentication/session code
-- models/serializers and database migrations
-- logging, notifications, reverse-proxy or deployment configuration
-- key files, key generation, recovery and rotation procedures
+Do not change cryptographic formats without test vectors, legacy compatibility, migration plan and verified recovery.
 
-Do not change a cryptographic format without a compatibility plan, test vectors, migration strategy and a verified recovery path.
+## 11. Assessment conclusion
 
-## 9. Source references
+The repository contains modern authenticated-encryption mechanisms for supported streaming paths, legacy decryption support, Curve25519-based asymmetric operations, Argon2id key derivation and TOTP verification. A separate temporary-file implementation uses ChaCha20 without a visible authentication tag in the inspected class.
 
-Primary source paths reviewed or identified:
-
-- `backend/globaleaks/utils/crypto.py`
-- `backend/globaleaks/utils/securetempfile.py`
-- `backend/globaleaks/handlers/whistleblower/submission.py`
-- `backend/globaleaks/handlers/whistleblower/attachment.py`
-- `backend/globaleaks/handlers/whistleblower/wbtip.py`
-- `backend/globaleaks/handlers/recipient/rtip.py`
-- `backend/globaleaks/handlers/admin/file.py`
-- `backend/globaleaks/backend.py`
-- `backend/globaleaks/settings.py`
-- `backend/globaleaks/db/`
-
-## 10. Assessment conclusion
-
-The source contains modern authenticated-encryption mechanisms for supported report data/streaming paths, legacy decryption support, Curve25519-based asymmetric operations, Argon2id key derivation and TOTP verification. It also contains a separate temporary-file ChaCha20 implementation that should not be described as authenticated encryption.
-
-This is a source-level inventory, not a claim that the deployed Rizeon environment is secure or that all data is encrypted. Deployment configuration, key custody, database/backups, logging, authorization and complete data flows remain to be verified.
+Production is documented as using the official GlobaLeaks package, so repository-level crypto findings must be matched to the installed package version. Key custody, encryption at rest, backup protection, logging, TLS, authorization and restore capability remain open verification items. This register is not a certification or penetration-test report.
