@@ -30,7 +30,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   suggestionsOpen = false;
   isTyping = false;
   private shouldScrollToLatest = false;
-  private lastIntent: Intent | null = null;
+  private lastIntent: Intent | null = null;\n  private pendingClarification: Intent | null = null;\n  private clarificationAlternative: Intent | null = null;
   private pendingClarification: Intent | null = null;
   private clarificationAlternative: Intent | null = null;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -150,7 +150,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.isTyping = false;
     this.draft = "";
     this.suggestionsOpen = false;
-    this.lastIntent = null;
+    this.lastIntent = null;\n    this.pendingClarification = null;\n    this.clarificationAlternative = null;
     this.pendingClarification = null;
     this.clarificationAlternative = null;
     this.messages = [{
