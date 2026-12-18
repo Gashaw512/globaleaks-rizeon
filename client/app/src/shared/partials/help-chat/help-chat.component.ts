@@ -30,7 +30,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   suggestionsOpen = false;
   isTyping = false;
   private shouldScrollToLatest = false;
-  private lastIntent: Intent | null = null;\n  private pendingClarification: Intent | null = null;
+  private lastIntent: Intent | null = null;\n  private pendingClarification: Intent | null = null;\n  private clarificationAlternative: Intent | null = null;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly topics = [
@@ -148,7 +148,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.isTyping = false;
     this.draft = "";
     this.suggestionsOpen = false;
-    this.lastIntent = null;\n    this.pendingClarification = null;
+    this.lastIntent = null;\n    this.pendingClarification = null;\n    this.clarificationAlternative = null;
     this.messages = [{
       role: "assistant",
       text: "Let's start fresh. I can help with general questions about reporting, privacy, or using this channel. Please don't share details of a specific concern here."
@@ -263,7 +263,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     return null;
   }
 
-  private resolveClarification(question: string): Intent | null {\n    const intent = this.findIntent(question);\n    if (intent === this.pendingClarification) return intent;\n    if (this.lastIntent && intent === this.lastIntent) return intent;\n    if (/^(first|one|the first|that one|option one)$/.test(question)) return this.pendingClarification;\n    if (/^(second|two|the second|other one|option two)$/.test(question)) return this.lastIntent;\n    return null;\n  }\n\n  private topicLabel(intent: Intent): string {
+  private resolveClarification(question: string): Intent | null {\n    const intent = this.findIntent(question);\n    if (intent === this.pendingClarification) return intent;\n    if (intent === this.clarificationAlternative) return intent;\n    if (/^(first|one|the first|that one|option one)$/.test(question)) return this.pendingClarification;\n    if (/^(second|two|the second|other one|option two)$/.test(question)) return this.clarificationAlternative;\n    return null;\n  }\n\n  private topicLabel(intent: Intent): string {
     const labels: Partial<Record<Intent, string>> = {
       reporting: "starting a report",
       anonymous: "anonymous reporting options",
