@@ -246,7 +246,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     if (/(follow|status|track|receipt|access code|return)/.test(question)) return "followup";
     if (/(attach|upload|file|evidence|document)/.test(question)) return "evidence";
     if (/(what can|types|kind|scope|fraud|corruption|misconduct|concern)/.test(question)) return "scope";
-    if (/(help|explain|tell me more|more about|and then|what next)/.test(question)) return this.lastIntent;
+    if (/(help|explain|tell me more|more about|and then|what next|why|how so)/.test(question)) return this.lastIntent;
     return null;
   }
 
