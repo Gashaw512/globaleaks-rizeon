@@ -8,8 +8,10 @@
 
 
     <!-- Branding -->
-    <div class="brand-area"
-         (click)="appConfig.setHomepage()">
+    <button type="button"
+            class="brand-area"
+            aria-label="Return to reporting homepage"
+            (click)="appConfig.setHomepage()">
 
 
       <div class="logo-box">
@@ -44,9 +46,7 @@
       </div>
 
 
-    </div>
-
-
+    </button>
 
     <!-- User / Language -->
     <div id="HeaderBox2" class="header-actions">
