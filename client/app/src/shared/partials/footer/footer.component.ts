@@ -18,6 +18,7 @@ import { StripHtmlPipe } from "@app/shared/pipes/strip-html.pipe";
   ]
 })
 export class FooterComponent {
+  readonly currentYear = new Date().getFullYear();
 
   private readonly appDataService = inject(AppDataService);
 
