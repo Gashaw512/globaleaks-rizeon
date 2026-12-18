@@ -1,36 +1,6 @@
-@if (!appDataService.connection.tor) {
-  <section id="PrivacyBadge" class="privacy-banner" aria-labelledby="privacy-banner-title">
-    <div class="privacy-inner">
-      <div class="privacy-icon" aria-hidden="true">
-        <i class="fas fa-shield-halved"></i>
-      </div>
-
-      <div class="privacy-content">
-        <h2 class="privacy-title" id="privacy-banner-title">
-          {{ 'Report With Confidence' | translate }}
-        </h2>
-        <p class="privacy-message">
-          {{ 'A trusted channel to report concerns safely, confidentially, and responsibly.' | translate }}
-        </p>
-
-        <div class="privacy-guidance">
-          <p>{{ 'You are strongly advised to visit this site using the app called Tor Browser, that protects your identity.' | translate }}</p>
-          <a class="privacy-tor-link" href="https://www.torproject.org/download/" target="_blank" rel="noopener noreferrer">
-            <i class="fas fa-download" aria-hidden="true"></i>
-            {{ 'Download the Tor Browser' | translate }}
-          </a>
-          @if (appDataService.public?.node?.onionservice) {
-            <div class="privacy-onion">
-              <span>{{ 'Then, copy and paste the following address into the Tor Browser:' | translate }}</span>
-              <button type="button"
-                class="onion-address"
-                (click)="utilsService.copyToClipboard(appDataService.public.node.onionservice); utilsService.stopPropagation($event)">
-                {{ appDataService.public.node.onionservice }}
-              </button>
-            </div>
-          }
-        </div>
-      </div>
-    </div>
-  </section>
-}
+<aside id="PrivacyBadge" class="privacy-note" aria-label="Privacy information">
+  <i class="fas fa-circle-info" aria-hidden="true"></i>
+  <p>
+    {{ 'Share only the information needed to explain your concern. You can choose whether to provide identifying details where the report form allows.' | translate }}
+  </p>
+</aside>
