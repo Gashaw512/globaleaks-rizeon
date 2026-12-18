@@ -286,7 +286,16 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     return null;
   }
 
-  private resolveClarification(question: string): Intent | null {\n    const intent = this.findIntent(question);\n    if (intent === this.pendingClarification) return intent;\n    if (intent === this.clarificationAlternative) return intent;\n    if (/^(first|one|the first|that one|option one)$/.test(question)) return this.pendingClarification;\n    if (/^(second|two|the second|other one|option two)$/.test(question)) return this.clarificationAlternative;\n    return null;\n  }\n\n  private topicLabel(intent: Intent): string {
+  private resolveClarification(question: string): Intent | null {
+    const intent = this.findIntent(question);
+    if (intent === this.pendingClarification) return intent;
+    if (intent === this.clarificationAlternative) return intent;
+    if (/^(first|one|the first|that one|option one)$/.test(question)) return this.pendingClarification;
+    if (/^(second|two|the second|other one|option two)$/.test(question)) return this.clarificationAlternative;
+    return null;
+  }
+
+  private topicLabel(intent: Intent): string {
     const labels: Partial<Record<Intent, string>> = {
       reporting: "starting a report",
       anonymous: "anonymous reporting options",
