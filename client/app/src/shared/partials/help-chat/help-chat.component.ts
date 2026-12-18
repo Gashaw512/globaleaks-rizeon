@@ -6,7 +6,7 @@ type Message = {
   text: string;
 };
 
-type Intent = "greeting" | "reporting" | "anonymous" | "privacy" | "process" | "followup" | "evidence" | "technical" | "scope" | "empathy" | "clarify" | "offtopic";
+type Intent = "greeting" | "reporting" | "anonymous" | "privacy" | "process" | "followup" | "evidence" | "technical" | "scope" | "empathy" | "offtopic";
 
 type KnowledgeEntry = {
   intent: Intent;
@@ -30,7 +30,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   suggestionsOpen = false;
   isTyping = false;
   private shouldScrollToLatest = false;
-  private lastIntent: Intent | null = null;
+  private lastIntent: Intent | null = null;\n  private previousVisitorQuestion = "";
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly topics = [
@@ -148,7 +148,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.isTyping = false;
     this.draft = "";
     this.suggestionsOpen = false;
-    this.lastIntent = null;
+    this.lastIntent = null;\n    this.previousVisitorQuestion = "";
     this.messages = [{
       role: "assistant",
       text: "Let's start fresh. I can help with general questions about reporting, privacy, or using this channel. Please don't share details of a specific concern here."
@@ -160,7 +160,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     const value = question.trim();
     if (!value || this.isTyping) return;
 
-    this.messages = [...this.messages, {role: "visitor", text: value}];
+    this.messages = [...this.messages, {role: "visitor", text: value}];\n    this.previousVisitorQuestion = value;
     this.draft = "";
     this.suggestionsOpen = false;
     this.isTyping = true;
