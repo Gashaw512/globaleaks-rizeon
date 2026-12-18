@@ -2797,3 +2797,144 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
   }
 
 }
+
+/* RizeON frontend refinement — shared shell and responsive privacy guidance */
+.brand-area {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.brand-area:focus-visible,
+.footer-links a:focus-visible,
+.privacy-tor-link:focus-visible,
+.onion-address:focus-visible {
+  outline: 3px solid #FD690B;
+  outline-offset: 3px;
+}
+
+.brand-area:hover .platform-title {
+  color: #0D569A;
+}
+
+.platform-title,
+.platform-subtitle {
+  white-space: normal;
+  line-height: 1.45;
+}
+
+.footer-bank {
+  background: #004360;
+  color: #FFFFFF;
+  border-top: 3px solid #FD690B;
+}
+
+.footer-container {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  padding: 1.25rem clamp(1rem, 3vw, 2rem);
+}
+
+.footer-links a {
+  color: #E6F1F4;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-links a:hover {
+  color: #FA921D;
+}
+
+.footer-custom {
+  flex-basis: 100%;
+  color: #E6F1F4;
+  text-align: center;
+}
+
+.footer-bottom {
+  text-align: center;
+  border-top: 1px solid rgb(255 255 255 / 15%);
+  padding: .75rem 1rem;
+  font-size: .8rem;
+  color: #D4E3E8;
+}
+
+.privacy-banner {
+  margin: .75rem 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid #D7E4E9;
+  border-left: 5px solid #FD690B;
+  border-radius: 10px;
+  background: #F7FAFB;
+  color: #22395B;
+  box-shadow: 0 3px 12px rgb(0 67 96 / 8%);
+  animation: none;
+}
+
+.privacy-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.privacy-icon {
+  flex: 0 0 2.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #FFFFFF;
+  background: #004360;
+}
+
+.privacy-content { min-width: 0; }
+.privacy-title { margin: 0 0 .35rem; color: #004360; font-size: 1rem; font-weight: 700; }
+.privacy-message { margin: 0 0 .65rem; line-height: 1.5; }
+.privacy-guidance { border-top: 1px solid #D7E4E9; padding-top: .65rem; font-size: .9rem; }
+.privacy-guidance p { margin: 0 0 .5rem; }
+.privacy-tor-link { display: inline-flex; align-items: center; gap: .4rem; color: #004360; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.privacy-onion { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-top: .6rem; }
+.onion-address { appearance: none; border: 0; background: transparent; color: #0D569A; font: inherit; font-weight: 700; text-align: left; cursor: pointer; padding: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+  .header-container { flex-wrap: wrap; align-items: center; }
+  .brand-area { flex: 1 1 12rem; }
+  .header-actions { max-width: 100%; }
+  .footer-container { flex-direction: column; align-items: center; text-align: center; }
+  .footer-links { justify-content: center; }
+  .privacy-banner { margin: .5rem; padding: .9rem; }
+  .privacy-inner { gap: .75rem; }
+}
+
+@media (max-width: 420px) {
+  .privacy-icon { display: none; }
+  .platform-title { font-size: .95rem; }
+  .platform-subtitle { font-size: .75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  #UserBox,
+  .platform-name,
+  .platform-tagline,
+  .platform-amharic,
+  .privacy-banner,
+  .privacy-icon,
+  .report-access-card,
+  .report-access-icon {
+    animation: none !important;
+    transition: none !important;
+  }
+}
