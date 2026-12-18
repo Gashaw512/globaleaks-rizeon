@@ -1,4 +1,4 @@
-import {Component, ElementRef, ViewChild, AfterViewChecked} from "@angular/core";
+import {Component, ElementRef, ViewChild, AfterViewChecked, OnDestroy} from "@angular/core";
 import {FormsModule} from "@angular/forms";
 
 type Message = {
@@ -21,7 +21,7 @@ type KnowledgeEntry = {
   standalone: true,
   imports: [FormsModule]
 })
-export class HelpChatComponent implements AfterViewChecked {
+export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   @ViewChild("messageThread") private messageThread?: ElementRef<HTMLElement>;
   @ViewChild("chatInput") private chatInput?: ElementRef<HTMLInputElement>;
 
@@ -116,7 +116,7 @@ export class HelpChatComponent implements AfterViewChecked {
     }
   ];
 
-  ngAfterViewChecked(): void {
+  ngOnDestroy(): void {\n    if (this.pendingTimer) {\n      clearTimeout(this.pendingTimer);\n      this.pendingTimer = null;\n    }\n  }\n\n  ngAfterViewChecked(): void {
     if (this.shouldScrollToLatest && this.messageThread) {
       const element = this.messageThread.nativeElement;
       element.scrollTop = element.scrollHeight;
@@ -202,7 +202,7 @@ export class HelpChatComponent implements AfterViewChecked {
     if (!entry) return "I can help with general guidance about this reporting channel. What would you like to know?";
     if (intent === "greeting") return entry.answer;
     if (intent === "empathy") return entry.answer;
-    if (intent === "offtopic") return entry.answer;
+    if (intent === "offtopic") return entry.answer;\n    if (intent === "reporting" && /(complaint|complain|wrongdoing|misconduct|concern|speak up|report)/.test(question)) return entry.answer;
 
     if (intent === "reporting" && /(anonymous|identity|confidential|private)/.test(question)) {
       return this.knowledge.find(item => item.intent === "anonymous")?.answer ?? entry.answer;
@@ -211,7 +211,7 @@ export class HelpChatComponent implements AfterViewChecked {
   }
 
   private findIntent(question: string): Intent | null {
-    const entries = this.knowledge.filter(item => item.intent !== "offtopic");
+    const entries = this.knowledge;
     let best: {intent: Intent; score: number} | null = null;
 
     for (const entry of entries) {
