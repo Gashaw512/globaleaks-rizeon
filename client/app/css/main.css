@@ -2937,3 +2937,30 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
 @media (prefers-reduced-motion: reduce) {
   .rizeon-chat-launcher, .rizeon-chat-typing span { animation: none; transition: none; }
 }
+
+/* RizeON assistant refinements */
+.rizeon-chat-confirm {
+  display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; gap: .45rem;
+  padding: .65rem .9rem; border-bottom: 1px solid #E6EDF0;
+  background: #FFF8F1; color: #59452F; font-size: .75rem; line-height: 1.4;
+}
+.rizeon-chat-confirm span { flex: 1 1 100%; }
+.rizeon-chat-confirm button {
+  min-height: 2rem; padding: .35rem .65rem; border: 1px solid #C9D9E0;
+  border-radius: 7px; background: #FFF; color: #004360; font: inherit; font-weight: 700; cursor: pointer;
+}
+.rizeon-chat-confirm .rizeon-chat-confirm-clear { border-color: #FD690B; background: #FD690B; color: #FFF; }
+.rizeon-chat-confirm button:focus-visible { outline: 3px solid #FD690B; outline-offset: 2px; }
+.rizeon-chat-window { min-height: 0; }
+.rizeon-chat-thread { scroll-behavior: smooth; }
+.rizeon-chat-bubble { text-align: left; }
+.rizeon-chat-compose textarea { box-sizing: border-box; }
+@media (max-width: 520px) {
+  .rizeon-chat-message { max-width: 92%; }
+  .rizeon-chat-compose { gap: .4rem; padding-left: .65rem; padding-right: .65rem; }
+  .rizeon-chat-compose textarea { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rizeon-chat-thread { scroll-behavior: auto; }
+  .rizeon-chat-typing span { animation: none; }
+}
