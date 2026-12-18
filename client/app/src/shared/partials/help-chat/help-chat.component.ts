@@ -30,7 +30,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   suggestionsOpen = false;
   isTyping = false;
   private shouldScrollToLatest = false;
-  private lastIntent: Intent | null = null;\n  private previousVisitorQuestion = "";
+  private lastIntent: Intent | null = null;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly topics = [
@@ -148,7 +148,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.isTyping = false;
     this.draft = "";
     this.suggestionsOpen = false;
-    this.lastIntent = null;\n    this.previousVisitorQuestion = "";
+    this.lastIntent = null;
     this.messages = [{
       role: "assistant",
       text: "Let's start fresh. I can help with general questions about reporting, privacy, or using this channel. Please don't share details of a specific concern here."
@@ -160,7 +160,7 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     const value = question.trim();
     if (!value || this.isTyping) return;
 
-    this.messages = [...this.messages, {role: "visitor", text: value}];\n    this.previousVisitorQuestion = value;
+    this.messages = [...this.messages, {role: "visitor", text: value}];
     this.draft = "";
     this.suggestionsOpen = false;
     this.isTyping = true;
