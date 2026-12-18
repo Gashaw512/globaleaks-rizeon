@@ -220,7 +220,9 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
 
   private findIntent(question: string): Intent | null {
     const entries = this.knowledge;
-    let best: {intent: Intent; score: number} | null = null;
+    let bestIntent: Intent | null = null;
+    let bestScore = 0;
+    let secondScore = 0;
 
     for (const entry of entries) {
       let score = 0;
@@ -229,13 +231,24 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
         if (question.includes(normalizedPhrase)) score += 5 + normalizedPhrase.split(" ").length;
       }
       for (const keyword of entry.keywords) {
-        if (question.includes(this.normalize(keyword))) score += keyword.includes(" ") ? 2 : 1;
+        const normalizedKeyword = this.normalize(keyword);
+        if (normalizedKeyword && question.includes(normalizedKeyword)) {
+          score += normalizedKeyword.includes(" ") ? 2 : 1;
+        }
       }
-      if (score > (best?.score ?? 0)) best = {intent: entry.intent, score};
+      if (score > bestScore) {
+        secondScore = bestScore;
+        bestScore = score;
+        bestIntent = entry.intent;
+      } else if (score > secondScore) {
+        secondScore = score;
+      }
     }
 
-    const threshold = best?.intent === "greeting" ? 2 : 3;
-    return best && best.score >= threshold ? best.intent : null;
+    const threshold = bestIntent === "greeting" || bestIntent === "offtopic" ? 2 : 3;
+    if (!bestIntent || bestScore < threshold) return null;
+    if (secondScore > 0 && bestScore - secondScore < 2) return null;
+    return bestIntent;
   }
 
   private resolveFollowup(question: string): Intent | null {
