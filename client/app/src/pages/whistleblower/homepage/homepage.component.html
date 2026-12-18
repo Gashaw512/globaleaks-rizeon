@@ -1,25 +1,16 @@
 <main id="HomePageBox" class="report-landing" aria-labelledby="report-landing-title">
   <section class="report-welcome">
-    <p class="report-eyebrow">{{ 'Wegagen Fraud Report Platform' | translate }}</p>
-    <h1 id="report-landing-title">{{ 'Speak Up. We’re Here to Listen.' | translate }}</h1>
-    <p class="report-intro">
-      {{ 'If you have a concern about fraud, misconduct, or another issue at work, you can share it here. Tell us what happened in your own words.' | translate }}
-    </p>
-
-    @if (appDataService.public.node.presentation) {
-      <div class="report-platform-note">
-        <markdown [data]="appDataService.public.node.presentation | stripHtml"></markdown>
-      </div>
-    }
+    <h1 id="report-landing-title">{{ 'Have a concern?' | translate }}</h1>
+    <p class="report-intro">{{ 'Tell us what happened. You can report it here.' | translate }}</p>
 
     <div id="WhistleblowerBox" class="report-action">
       @if (appDataService.public.node.disable_submissions) {
         <div class="report-status report-status-muted" role="status">
-          {{ 'Reporting is temporarily unavailable. Please try again later or contact the appropriate support channel.' | translate }}
+          {{ 'Reporting is temporarily unavailable. Please try again later.' | translate }}
         </div>
       } @else if (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor) {
         <div class="report-status report-status-muted" role="status">
-          {{ 'This reporting channel needs a secure connection before a report can be started. Please use the official secure site address.' | translate }}
+          {{ 'Please open the official secure reporting site to continue.' | translate }}
         </div>
       } @else {
         @if (appDataService.public.node.whistleblowing_question) {
@@ -33,26 +24,5 @@
         </button>
       }
     </div>
-
-    <div class="report-expectations" aria-label="What to expect">
-      <div class="report-expectation">
-        <span class="report-expectation-icon" aria-hidden="true"><i class="fas fa-pen-to-square"></i></span>
-        <div><strong>{{ 'Share your concern' | translate }}</strong><p>{{ 'Describe what happened and include any details you think may help.' | translate }}</p></div>
-      </div>
-      <div class="report-expectation">
-        <span class="report-expectation-icon" aria-hidden="true"><i class="fas fa-list-check"></i></span>
-        <div><strong>{{ 'Follow the steps' | translate }}</strong><p>{{ 'The form will guide you through the information needed for your report.' | translate }}</p></div>
-      </div>
-      <div class="report-expectation">
-        <span class="report-expectation-icon" aria-hidden="true"><i class="fas fa-ticket"></i></span>
-        <div><strong>{{ 'Keep your receipt' | translate }}</strong><p>{{ 'After submitting, save your receipt code so you can return to your report.' | translate }}</p></div>
-      </div>
-    </div>
-
-    @if (appDataService.public.node.https_whistleblower || appDataService.connection.tor) {
-      <div class="report-return">
-        <src-receipt></src-receipt>
-      </div>
-    }
   </section>
 </main>
