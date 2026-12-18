@@ -30,7 +30,9 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
   suggestionsOpen = false;
   isTyping = false;
   private shouldScrollToLatest = false;
-  private lastIntent: Intent | null = null;\n  private pendingClarification: Intent | null = null;\n  private clarificationAlternative: Intent | null = null;
+  private lastIntent: Intent | null = null;
+  private pendingClarification: Intent | null = null;
+  private clarificationAlternative: Intent | null = null;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly topics = [
@@ -148,7 +150,9 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.isTyping = false;
     this.draft = "";
     this.suggestionsOpen = false;
-    this.lastIntent = null;\n    this.pendingClarification = null;\n    this.clarificationAlternative = null;
+    this.lastIntent = null;
+    this.pendingClarification = null;
+    this.clarificationAlternative = null;
     this.messages = [{
       role: "assistant",
       text: "Let's start fresh. I can help with general questions about reporting, privacy, or using this channel. Please don't share details of a specific concern here."
