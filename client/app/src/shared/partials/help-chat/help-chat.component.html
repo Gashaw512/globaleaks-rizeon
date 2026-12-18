@@ -1,33 +1,54 @@
 <aside class="rizeon-chat" aria-label="Reporting assistance">
+  <button type="button" class="rizeon-chat-launcher" [attr.aria-expanded]="isOpen"
+          aria-controls="rizeon-chat-window" (click)="isOpen ? closeChat() : openChat()">
+    <i class="fas" [class.fa-comments]="!isOpen" [class.fa-times]="isOpen" aria-hidden="true"></i>
+    <span>{{ isOpen ? 'Close' : 'Need help?' }}</span>
+  </button>
+
   @if (isOpen) {
     <section id="rizeon-chat-window" class="rizeon-chat-window" role="dialog" aria-modal="false" aria-labelledby="rizeon-chat-title">
       <header class="rizeon-chat-head">
         <div class="rizeon-chat-brand">
           <span class="rizeon-chat-mark" aria-hidden="true"><i class="fas fa-comments"></i></span>
           <div>
-            <h2 id="rizeon-chat-title">Reporting Assistant</h2>
-            <p>Clear guidance. A safer way to get started.</p>
+            <h2 id="rizeon-chat-title">Wegagen Reporting Assistant</h2>
+            <p>General guidance to help you get started</p>
           </div>
         </div>
-        <button type="button" class="rizeon-chat-close" aria-label="Close assistant" (click)="isOpen = false">
-          <i class="fas fa-times" aria-hidden="true"></i>
-        </button>
+        <div class="rizeon-chat-head-actions">
+          <button type="button" class="rizeon-chat-new" (click)="startFresh()" aria-label="Start a new conversation" title="Start a new conversation">
+            <i class="fas fa-rotate-left" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="rizeon-chat-close" aria-label="Close assistant" (click)="closeChat()">
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
       </header>
 
       <div class="rizeon-chat-notice">
         <i class="fas fa-shield-alt" aria-hidden="true"></i>
-        <span><strong>Protect your privacy.</strong> Do not enter names, evidence, account details, or information about a specific concern in this chat.</span>
+        <span><strong>Your privacy matters.</strong> Please don't enter names, passwords, evidence, or details of a specific concern here. To make a formal report, use the reporting form.</span>
       </div>
 
-      <div class="rizeon-chat-thread" role="log" aria-live="polite" aria-relevant="additions">
+      <div #messageThread class="rizeon-chat-thread" role="log" aria-live="polite" aria-relevant="additions text">
         @for (message of messages; track $index) {
           <div class="rizeon-chat-row" [class.from-visitor]="message.role === 'visitor'">
             @if (message.role === 'assistant') {
               <span class="rizeon-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
             }
             <div class="rizeon-chat-message">
-              <span class="rizeon-chat-sender">{{ message.role === 'visitor' ? 'You' : 'Reporting Assistant' }}</span>
+              <span class="rizeon-chat-sender">{{ message.role === 'visitor' ? 'You' : 'Assistant' }}</span>
               <p class="rizeon-chat-bubble">{{ message.text }}</p>
+            </div>
+          </div>
+        }
+        @if (isTyping) {
+          <div class="rizeon-chat-row" aria-label="Assistant is preparing a response">
+            <span class="rizeon-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            <div class="rizeon-chat-message">
+              <span class="rizeon-chat-sender">Assistant</span>
+              <div class="rizeon-chat-typing" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="visually-hidden">Assistant is preparing a response</span>
             </div>
           </div>
         }
@@ -44,7 +65,7 @@
         @if (suggestionsOpen) {
           <div id="rizeon-chat-suggestion-list" class="rizeon-chat-prompts">
             @for (topic of topics; track topic) {
-              <button type="button" (click)="ask(topic)">{{ topic }}</button>
+              <button type="button" [disabled]="isTyping" (click)="ask(topic)">{{ topic }}</button>
             }
           </div>
         }
@@ -52,19 +73,15 @@
 
       <form class="rizeon-chat-compose" (ngSubmit)="ask(draft)">
         <label class="visually-hidden" for="rizeon-chat-input">Type a general question</label>
-        <input id="rizeon-chat-input" name="question" [(ngModel)]="draft" maxlength="240"
-               autocomplete="off" placeholder="Ask a general question…" />
-        <button type="submit" [disabled]="!draft.trim()" aria-label="Send question">
+        <textarea #chatInput id="rizeon-chat-input" name="question" [(ngModel)]="draft"
+                  maxlength="1000" rows="1" autocomplete="off"
+                  placeholder="Ask a general question…" [disabled]="isTyping"
+                  (keydown)="onComposerKeydown($event)"></textarea>
+        <button type="submit" [disabled]="!draft.trim() || isTyping" aria-label="Send question">
           <i class="fas fa-paper-plane" aria-hidden="true"></i>
         </button>
       </form>
-      <p class="rizeon-chat-footnote">General automated guidance only. This assistant cannot access, submit, or investigate reports.</p>
+      <p class="rizeon-chat-footnote">Automated general guidance only. This assistant cannot access, submit, or investigate reports.</p>
     </section>
   }
-
-  <button type="button" class="rizeon-chat-launcher" [attr.aria-expanded]="isOpen"
-          aria-controls="rizeon-chat-window" (click)="isOpen = !isOpen">
-    <i class="fas" [class.fa-comments]="!isOpen" [class.fa-times]="isOpen" aria-hidden="true"></i>
-    <span>{{ isOpen ? 'Close' : 'Need help?' }}</span>
-  </button>
 </aside>
