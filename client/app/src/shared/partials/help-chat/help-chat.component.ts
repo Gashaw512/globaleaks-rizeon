@@ -184,20 +184,43 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
 
   private replyTo(question: string): string {
     const normalized = this.normalize(question);
+
+    if (this.pendingClarification) {
+      const clarified = this.resolveClarification(normalized);
+      if (clarified) {
+        this.pendingClarification = null;
+        this.clarificationAlternative = null;
+        this.lastIntent = clarified;
+        return this.answerFor(clarified, normalized);
+      }
+      this.pendingClarification = null;
+      this.clarificationAlternative = null;
+    }
+
+    const followup = this.resolveFollowup(normalized);
     const intent = this.findIntent(normalized);
+
+    if (intent && followup && intent !== followup) {
+      this.pendingClarification = intent;
+      this.clarificationAlternative = followup;
+      return "I want to make sure I answer the right question. Are you asking about " +
+        this.topicLabel(intent) + " or " + this.topicLabel(followup) + "?";
+    }
 
     if (intent) {
       this.lastIntent = intent;
       return this.answerFor(intent, normalized);
     }
 
-    const followup = this.resolveFollowup(normalized);
     if (followup) {
       this.lastIntent = followup;
       return this.answerFor(followup, normalized);
     }
 
     if (this.isAmbiguousFollowup(normalized)) {
+      if (this.lastIntent === "process" || this.lastIntent === "followup") {
+        return this.answerFor(this.lastIntent, normalized);
+      }
       return "I can help. Are you asking about what happens after submitting a report, or what to expect when you start preparing one?";
     }
 
