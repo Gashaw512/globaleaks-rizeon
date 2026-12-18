@@ -2986,3 +2986,187 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
   .footer-subtitle, .footer-links, .footer-custom { display: none; }
   .footer-bottom { padding: .35rem; font-size: .7rem; }
 }
+
+
+/* RizeON clean landing + built-in privacy-conscious help chat */
+.report-landing {
+  width: 100%;
+  max-width: 680px;
+  min-height: clamp(15rem, 42vh, 25rem);
+  margin: 0 auto;
+  padding: clamp(1.5rem, 6vh, 4rem) 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.report-welcome { max-width: 560px; text-align: center; }
+.report-welcome h1 {
+  margin: 0 0 .75rem;
+  color: #004360;
+  font-size: clamp(1.75rem, 5vw, 2.6rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+}
+.report-intro {
+  max-width: 32rem;
+  margin: 0 auto 1.5rem;
+  color: #536873;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.report-action { margin: 1rem 0 0; }
+.report-custom-question { margin: 0 0 1rem; color: #334D5C; }
+.report-start-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  min-width: 14rem;
+  min-height: 3.2rem;
+  padding: .8rem 1.35rem;
+  border: 0;
+  border-radius: 6px;
+  background: #004360;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: none;
+}
+.report-start-button:hover,
+.report-start-button:focus-visible { background: #0D569A; color: #fff; }
+.report-status { margin: 0 auto; max-width: 32rem; font-size: .9rem; line-height: 1.5; }
+
+/* Slimmer header/footer: keep the reporting action as the visual focus */
+.platform-subtitle { display: none; }
+#FooterBox { padding: .65rem 1rem !important; }
+.footer-container { padding: .35rem 1rem; gap: .75rem; }
+.footer-title { font-size: .85rem; }
+.footer-subtitle { display: none; }
+.footer-bottom { padding: .45rem 1rem; font-size: .75rem; }
+.footer-trust { display: none; }
+
+/* Help chat stays separate from the reporting form; all answers are local FAQ logic */
+.rizeon-help-chat { position: relative; z-index: 1000; }
+.help-chat-launcher {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1001;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 3rem;
+  padding: .7rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: #004360;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 5px 18px rgb(0 67 96 / 22%);
+  cursor: pointer;
+}
+.help-chat-launcher:hover { background: #0D569A; color: #fff; }
+.help-chat-panel {
+  position: fixed;
+  right: 1rem;
+  bottom: 4.75rem;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  width: min(23rem, calc(100vw - 2rem));
+  max-height: min(34rem, 72vh);
+  overflow: hidden;
+  border: 1px solid #D7E4E9;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 35px rgb(0 40 60 / 22%);
+}
+.help-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .9rem 1rem;
+  background: #004360;
+  color: #fff;
+}
+.help-chat-header strong { display: block; font-size: 1rem; }
+.help-chat-header small { display: block; margin-top: .2rem; color: #D8E9EF; font-size: .72rem; }
+.help-chat-close {
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.help-chat-messages { padding: .85rem; overflow-y: auto; }
+.help-chat-message {
+  width: fit-content;
+  max-width: 95%;
+  margin: 0 0 .65rem;
+  padding: .7rem .8rem;
+  border-radius: 10px 10px 10px 3px;
+  background: #F0F6F8;
+  color: #22395B;
+  font-size: .85rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.help-chat-visitor {
+  margin-left: auto;
+  border-radius: 10px 10px 3px 10px;
+  background: #004360;
+  color: #fff;
+}
+.help-chat-topics { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 .85rem .75rem; }
+.help-chat-topics button {
+  padding: .4rem .6rem;
+  border: 1px solid #BFD3DC;
+  border-radius: 999px;
+  background: #fff;
+  color: #004360;
+  font-size: .75rem;
+  text-align: left;
+}
+.help-chat-topics button:hover { background: #EDF4F6; }
+.help-chat-form { display: flex; gap: .45rem; padding: .75rem; border-top: 1px solid #E1E9EC; }
+.help-chat-form input {
+  min-width: 0;
+  flex: 1;
+  padding: .65rem .7rem;
+  border: 1px solid #BFD3DC;
+  border-radius: 7px;
+  font-size: .85rem;
+}
+.help-chat-form button {
+  padding: .6rem .8rem;
+  border: 0;
+  border-radius: 7px;
+  background: #FD690B;
+  color: #fff;
+  font-weight: 700;
+}
+.help-chat-form button:disabled { opacity: .5; }
+.help-chat-privacy { margin: 0; padding: 0 .85rem .8rem; color: #607782; font-size: .68rem; line-height: 1.4; }
+
+@media (max-width: 576px) {
+  .report-landing { min-height: 0; padding: 1.75rem .9rem 3rem; }
+  .report-welcome h1 { font-size: 1.8rem; }
+  .report-intro { margin-bottom: 1.1rem; font-size: .93rem; }
+  .report-start-button { width: 100%; min-width: 0; min-height: 3rem; }
+  .header-container { padding: .55rem .75rem; gap: .4rem; }
+  #TitleBox { border: 0; padding: 0; text-align: left; }
+  .brand-title { justify-content: flex-start; }
+  #ProjectTitle, .platform-title { font-size: .9rem; }
+  #PageTitle { display: none; }
+  .footer-container { padding: .25rem; gap: .3rem; }
+  .footer-links { justify-content: center; gap: .8rem; font-size: .75rem; }
+  .help-chat-launcher { right: .75rem; bottom: .75rem; min-height: 2.8rem; }
+  .help-chat-panel { right: .75rem; bottom: 4.25rem; width: calc(100vw - 1.5rem); max-height: 72vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-chat-launcher { transition: none; }
+}
