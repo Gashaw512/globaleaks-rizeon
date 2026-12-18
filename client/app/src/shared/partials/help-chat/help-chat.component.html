@@ -16,8 +16,8 @@
           </div>
         </div>
         <div class="rizeon-chat-head-actions">
-          <button type="button" class="rizeon-chat-new" (click)="startFresh()" aria-label="Start a new conversation" title="Start a new conversation">
-            <i class="fas fa-rotate-left" aria-hidden="true"></i>
+          <button type="button" class="rizeon-chat-new" (click)="confirmFresh ? startFresh() : confirmFresh = true" [attr.aria-label]="confirmFresh ? 'Confirm clearing conversation' : 'Start a new conversation'" [attr.title]="confirmFresh ? 'Confirm new chat' : 'Start a new conversation'">
+            <i class="fas" [class.fa-rotate-left]="!confirmFresh" [class.fa-check]="confirmFresh" aria-hidden="true"></i>
           </button>
           <button type="button" class="rizeon-chat-close" aria-label="Close assistant" (click)="closeChat()">
             <i class="fas fa-times" aria-hidden="true"></i>
@@ -30,7 +30,7 @@
         <span><strong>Your privacy matters.</strong> Please don't enter names, passwords, evidence, or details of a specific concern here. To make a formal report, use the reporting form.</span>
       </div>
 
-      <div #messageThread class="rizeon-chat-thread" role="log" aria-live="polite" aria-relevant="additions text">
+      <div #messageThread class="rizeon-chat-thread" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat conversation">
         @for (message of messages; track $index) {
           <div class="rizeon-chat-row" [class.from-visitor]="message.role === 'visitor'">
             @if (message.role === 'assistant') {
@@ -73,7 +73,7 @@
 
       <form class="rizeon-chat-compose" (ngSubmit)="ask(draft)">
         <label class="visually-hidden" for="rizeon-chat-input">Type a general question</label>
-        <textarea #chatInput id="rizeon-chat-input" name="question" [(ngModel)]="draft"
+        <textarea id="rizeon-chat-input" name="question" [(ngModel)]="draft"
                   maxlength="1000" rows="1" autocomplete="off"
                   placeholder="Ask a general question…" [disabled]="isTyping"
                   (keydown)="onComposerKeydown($event)"></textarea>
