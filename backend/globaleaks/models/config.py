@@ -22,18 +22,15 @@ def get_default(default):
 
 def db_get_configs(session, filter_name):
     configs = {}
-    _configs = session.query(Config).filter(Config.var_name.in_(ConfigFilters[filter_name]))
 
-    for c in _configs:
-        if c.tid not in configs:
-            configs[c.tid] = {}
-
-        configs[c.tid][c.var_name] = c.value
+    for tid, var_name, value in session.query(Config.tid, Config.var_name, Config.value) \
+                                       .filter(Config.var_name.in_(ConfigFilters[filter_name])):
+        configs.setdefault(tid, {})[var_name] = value
 
     return configs
 
 
-class ConfigFactory(object):
+class ConfigFactory:
     def __init__(self, session, tid):
         self.session = session
         self.tid = tid
@@ -77,7 +74,7 @@ class ConfigFactory(object):
             self.session.add(Config({'tid': self.tid, 'var_name': key, 'value': get_default(ConfigDescriptor[key].default)}))
 
 
-class ConfigL10NFactory(object):
+class ConfigL10NFactory:
     def __init__(self, session, tid):
         self.session = session
         self.tid = tid
@@ -139,6 +136,15 @@ def db_set_config_variable(session, tid, var, val):
     ConfigFactory(session, tid).set_val(var, val)
 
 
+def db_get_protected_users(session, tid):
+    """
+    Return the list of ids of the users protected from deletion and password reset.
+    """
+    value = ConfigFactory(session, tid).get_val('protected_users')
+
+    return value if isinstance(value, list) else []
+
+
 def initialize_config(session, tid, mode):
     variables = {}
 
@@ -150,7 +156,10 @@ def initialize_config(session, tid, mode):
         # Initialization valid for secondary tenants
         variables['mode'] = mode
 
-    if mode == 'default':
+    # A site of its own is published on an onion service of its own; the others are reached as a
+    # subdomain of the one of the first site
+    variables['onionservice_enable'] = mode == 'default'
+    if variables['onionservice_enable']:
         variables['onionservice'], variables['tor_onion_key'] = generate_onion_service_v3()
 
     if mode == 'wbpa':

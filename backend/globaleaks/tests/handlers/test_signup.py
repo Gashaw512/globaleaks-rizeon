@@ -1,13 +1,21 @@
 import re
+import sqlite3
 
-from twisted.internet.defer import inlineCallbacks
+from unittest import mock
+
+from twisted.internet.defer import inlineCallbacks, maybeDeferred
 from globaleaks import models
+from globaleaks.db import sync_refresh_tenant_cache
 from globaleaks.handlers import signup
 from globaleaks.handlers.admin import tenant
 from globaleaks.models.config import db_set_config_variable
 from globaleaks.orm import transact, tw
 from globaleaks.rest import errors
+from globaleaks.rest.decorators import decorator_cache_invalidate
+from globaleaks.settings import Settings
+from globaleaks.state import State
 from globaleaks.tests import helpers
+from globaleaks.utils.crypto import GCE
 
 
 @transact
@@ -18,6 +26,11 @@ def get_signup_token(session):
                   .order_by(models.Mail.creation_date.desc()).first()
     match = re.search(r'activation\?token=([A-Za-z0-9]+)', mail.body)
     return match.group(1)
+
+
+@transact
+def get_signup_tids(session):
+    return [x[0] for x in session.query(models.Subscriber.tid)]
 
 
 class TestSignup(helpers.TestHandler):
@@ -89,6 +102,32 @@ class TestSignupActivation(helpers.TestHandler):
         yield self.test_model_count(models.User, 1)
 
     @inlineCallbacks
+    def test_keys_are_derived_before_taking_the_write_lock(self):
+        locked = []
+
+        derive_key = GCE.derive_key
+
+        def derive_key_checking_the_lock(*args, **kwargs):
+            # Another connection can write only while the transaction has not written yet
+            connection = sqlite3.connect(Settings.db_file_path, timeout=0)
+            try:
+                connection.execute('BEGIN IMMEDIATE')
+                connection.rollback()
+                locked.append(False)
+            except sqlite3.OperationalError:
+                locked.append(True)
+            finally:
+                connection.close()
+
+            return derive_key(*args, **kwargs)
+
+        with mock.patch.object(GCE, 'derive_key', derive_key_checking_the_lock):
+            yield self._signup('default')
+
+        # The keys of the administrator and of the recipient
+        self.assertEqual(locked, [False, False])
+
+    @inlineCallbacks
     def test_invalid_signup_with_invalid_activation_token(self):
         yield tw(db_set_config_variable, 1, 'enable_signup', True)
 
@@ -96,3 +135,31 @@ class TestSignupActivation(helpers.TestHandler):
         r = yield handler.post(u'invalid')
 
         self.assertTrue(not r)
+
+        # Nothing has changed: no tenant is refreshed
+        self.assertFalse(handler.invalidate_cache)
+
+    @inlineCallbacks
+    def test_valid_signup_refreshes_only_the_tenant_activated(self):
+        yield tw(db_set_config_variable, 1, 'enable_signup', True)
+
+        self._handler = signup.Signup
+        yield self.request(self.dummySignup).post()
+        token = yield get_signup_token()
+        tid = (yield get_signup_tids())[0]
+
+        self.assertNotIn(tid, State.tenants)
+
+        self._handler = signup.SignupActivation
+        handler = self.request(self.dummySignup)
+
+        post = decorator_cache_invalidate(signup.SignupActivation.post.undecorated)
+
+        # The refresh is run here in place of in a thread
+        with mock.patch('globaleaks.rest.decorators.deferToThread', maybeDeferred), \
+             mock.patch('globaleaks.rest.decorators.sync_refresh_tenant_cache', wraps=sync_refresh_tenant_cache) as refresh:
+            yield post(handler, token)
+
+        refresh.assert_called_once_with(tid, False)
+
+        self.assertEqual(State.tenants[tid].cache.subdomain, self.dummySignup['subdomain'])

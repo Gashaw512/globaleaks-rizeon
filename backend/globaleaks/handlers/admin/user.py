@@ -2,18 +2,20 @@ from nacl.encoding import Base64Encoder
 from twisted.internet.defer import inlineCallbacks
 
 from globaleaks import models
-from globaleaks.handlers.admin.operation import set_tmp_key
+from globaleaks.handlers.admin.operation import db_check_escrow_key_kept, set_tmp_key, derive_tmp_key
 from globaleaks.handlers.base import BaseHandler
-from globaleaks.handlers.user import parse_pgp_options, \
-                                     user_serialize_user
+from globaleaks.handlers.user import user_serialize_user
+from globaleaks.handlers.user.operation import decode_password_key
 from globaleaks.handlers.user.reset_password import db_generate_password_reset_token
 from globaleaks.models import fill_localized_keys
-from globaleaks.orm import db_del, db_get, db_log, transact, tw
+from globaleaks.models.config import db_get_protected_users
+from globaleaks.orm import db_del, db_get, db_log, db_write_lock, transact, tw
+from globaleaks.rekeying import db_pq_user_key
 from globaleaks.rest import errors, requests
 from globaleaks.sessions import Sessions
 from globaleaks.state import State
 from globaleaks.transactions import db_get_user
-from globaleaks.utils.crypto import GCE, generateRandomPassword, sha256
+from globaleaks.utils.crypto import GCE, generateRandomKey, generateRandomPassword, sha256
 from globaleaks.utils.utility import datetime_null, uuid4
 
 
@@ -53,17 +55,46 @@ def db_create_user(session, tid, user_session, request, language):
 
     user.language = request['language']
 
-    # The various options related in manage PGP keys are used here.
-    parse_pgp_options(user, request)
-
     password = request.get('password', '')
     if not password:
         password = generateRandomPassword(16)
         key = Base64Encoder.decode(GCE.derive_key(password, user.salt).encode())
     else:
-        key = Base64Encoder.decode(password)
+        key = decode_password_key(password)
 
     user.hash = sha256(key)
+
+    crypto_escrow_pub_key_tenant_1 = models.config.ConfigFactory(session, 1).get_val('crypto_escrow_pub_key')
+    crypto_escrow_pub_key_tenant_n = config.get_val('crypto_escrow_pub_key')
+
+    # The activation token and the key encrypting with it the private key of
+    # the user are prepared before the write lock: the derivation of the key
+    # takes seconds, during which no other transaction could write
+    token = tmp_key = None
+    if request.get('send_activation_link', False):
+        token = generateRandomKey()
+        if user_session and (encryption and crypto_escrow_pub_key_tenant_1 or crypto_escrow_pub_key_tenant_n):
+            tmp_key = derive_tmp_key(token, user.salt)
+
+    cc = ''
+    if encryption and crypto_escrow_pub_key_tenant_1 or crypto_escrow_pub_key_tenant_n:
+        # The kind of the key depends on the escrow keys, read under the lock
+        # as the hybrid keys of the reports rely on the keys of the users
+        # being created hybrid whenever they can be (see globaleaks.rekeying.db_pq_tip_key)
+        db_write_lock(session)
+
+        crypto_escrow_pub_key_tenant_1 = models.config.ConfigFactory(session, 1).get_val('crypto_escrow_pub_key')
+        crypto_escrow_pub_key_tenant_n = config.get_val('crypto_escrow_pub_key')
+
+        cc, user.crypto_pub_key = GCE.generate_keypair(pq=db_pq_user_key(session, tid))
+        user.crypto_prv_key = GCE.symmetric_encrypt_b64(key, cc)
+        user.crypto_bkp_key, user.crypto_rec_key = GCE.generate_recovery_key(cc)
+
+        if crypto_escrow_pub_key_tenant_1:
+            user.crypto_escrow_bkp1_key = GCE.asymmetric_encrypt_b64(crypto_escrow_pub_key_tenant_1, cc)
+
+        if tid != 1 and crypto_escrow_pub_key_tenant_n:
+            user.crypto_escrow_bkp2_key = GCE.asymmetric_encrypt_b64(crypto_escrow_pub_key_tenant_n, cc)
 
     session.add(user)
 
@@ -76,36 +107,23 @@ def db_create_user(session, tid, user_session, request, language):
         db_log(session, tid=tid, type='create_user', user_id=user_session.user_id, object_id=user.id)
 
     if request.get('send_activation_link', False):
-        token = db_generate_password_reset_token(session, user)
+        db_generate_password_reset_token(session, user, token)
         db_log(session, tid=tid, type='send_password_reset_email', user_id=user_session.user_id, object_id=user.id)
-    else:
-        token = None
 
-    crypto_escrow_pub_key_tenant_1 = models.config.ConfigFactory(session, 1).get_val('crypto_escrow_pub_key')
-    crypto_escrow_pub_key_tenant_n = config.get_val('crypto_escrow_pub_key')
-
-    if encryption and crypto_escrow_pub_key_tenant_1 or crypto_escrow_pub_key_tenant_n:
-        cc, user.crypto_pub_key = GCE.generate_keypair()
-        user.crypto_prv_key = Base64Encoder.encode(GCE.symmetric_encrypt(key, cc))
-        user.crypto_bkp_key, user.crypto_rec_key = GCE.generate_recovery_key(cc)
-
-        if user_session and token:
-            set_tmp_key(session, user_session, user, token, cc)
-
-    if not crypto_escrow_pub_key_tenant_1 and not crypto_escrow_pub_key_tenant_n:
-        return user
-
-    if crypto_escrow_pub_key_tenant_1:
-        user.crypto_escrow_bkp1_key = Base64Encoder.encode(GCE.asymmetric_encrypt(crypto_escrow_pub_key_tenant_1, cc))
-
-    if tid != 1 and crypto_escrow_pub_key_tenant_n:
-        user.crypto_escrow_bkp2_key = Base64Encoder.encode(GCE.asymmetric_encrypt(crypto_escrow_pub_key_tenant_n, cc))
+        if user_session and cc:
+            set_tmp_key(session, user_session, user, token, cc, tmp_key)
 
     return user
 
 
 def db_delete_user(session, tid, user_session, user_id):
-    current_user = db_get(session, models.User, models.User.id == user_session.user_id)
+    # The sessions of the user are revoked under the lock: a login holding
+    # it gives its session before the deletion can write, and the revocation
+    # done before would leave it
+    db_write_lock(session)
+
+    db_get(session, models.User, models.User.id == user_session.user_id)
+
     user_to_be_deleted = db_get(session, models.User, (models.User.tid == tid, models.User.id == user_id))
 
     if user_session.user_id == user_id:
@@ -114,6 +132,11 @@ def db_delete_user(session, tid, user_session, user_id):
     elif user_to_be_deleted.crypto_escrow_prv_key and not user_session.ek:
         # Prevent users to delete privileged users when escrow keys could be invalidated
         raise errors.ForbiddenOperation
+    elif user_to_be_deleted.id in db_get_protected_users(session, tid):
+        # Prevent deletion of protected users
+        raise errors.ForbiddenOperation
+
+    db_check_escrow_key_kept(session, tid, user_session, user_to_be_deleted)
 
     db_del(session, models.User, (models.User.tid == tid, models.User.id == user_id))
 
@@ -153,6 +176,16 @@ def db_admin_update_user(session, tid, user_session, user_id, request, language)
     """
     fill_localized_keys(request, models.User.localized_keys, language)
 
+    # The sessions of the user are revoked under the lock: a login holding
+    # it gives its session before the update can write, and the revocation
+    # done before would leave it
+    db_write_lock(session)
+
+    protected_users = db_get_protected_users(session, tid)
+    if user_id in protected_users and user_session.user_id not in protected_users:
+        # Prevent non-protected operators from editing protected users
+        raise errors.ForbiddenOperation
+
     user = db_get_user(session, tid, user_id)
     user.can_redact_information = request['can_redact_information']
     user.can_mask_information = request['can_mask_information']
@@ -164,9 +197,6 @@ def db_admin_update_user(session, tid, user_session, user_id, request, language)
     # Prevent administrators to reset password change needed status
     if user.password_change_needed:
         request['password_change_needed'] = True
-
-    # The various options related in manage PGP keys are used here.
-    parse_pgp_options(user, request)
 
     user.update(request)
 
@@ -203,6 +233,7 @@ def db_get_users(session, tid, role=None, language=None):
 class UsersCollection(BaseHandler):
     check_roles = 'admin'
     invalidate_cache = True
+    invalidate_cache_of_tenant_only = True
 
     def get(self):
         """
@@ -226,6 +257,7 @@ class UsersCollection(BaseHandler):
 class UserInstance(BaseHandler):
     check_roles = 'admin'
     invalidate_cache = True
+    invalidate_cache_of_tenant_only = True
 
     def put(self, user_id):
         """
@@ -240,8 +272,11 @@ class UserInstance(BaseHandler):
                   request,
                   self.request.language)
 
+    @inlineCallbacks
     def delete(self, user_id):
         """
         Delete the specified user.
         """
-        return tw(db_delete_user, self.request.tid, self.session, user_id)
+        yield self.check_confirmation()
+
+        yield tw(db_delete_user, self.request.tid, self.session, user_id)

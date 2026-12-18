@@ -5,10 +5,11 @@
 import re
 import uuid
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred
+from twisted.python.failure import Failure
 
 
 def get_distribution_codename():
@@ -45,6 +46,30 @@ def is_uuid4(s: str) -> bool:
     return str(val) == s and val.version == 4
 
 
+def shield(d):
+    """
+    Wait for a deferred without letting its cancellation reach it
+
+    The handler of a request is cancelled when the client disconnects, while
+    the transaction it waits for goes on in its thread and commits: what is
+    to follow the commit is added to the deferred of the transaction, that
+    waited through this function is not cancelled with the handler.
+    """
+    ret = Deferred()
+
+    def conclude(result):
+        if not ret.called:
+            ret.callback(result)
+        elif isinstance(result, Failure):
+            # Waited for by nobody any more: the failure is logged
+            from globaleaks.utils.log import log
+            log.err("Unable to complete the operation of a request ended meanwhile: %s", result.getErrorMessage())
+
+    d.addBoth(conclude)
+
+    return ret
+
+
 def deferred_sleep(timeout):
     d = Deferred()
 
@@ -75,7 +100,7 @@ def datetime_now():
     """
     :return: a utc datetime object representing a null date
     """
-    return datetime.utcnow()
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def datetime_never():
@@ -89,7 +114,7 @@ def get_expiration(days):
     """
     :return: a utc datetime object representing an expiration time calculated as the current date + N days
     """
-    date = datetime.utcnow()
+    date = datetime.now(timezone.utc).replace(tzinfo=None)
     return datetime(year=date.year, month=date.month, day=date.day, hour=23, minute=59, second=59) + timedelta(days)
 
 
@@ -131,6 +156,18 @@ def datetime_to_day_str(date, tz=0):
     return date.strftime("%d/%m/%Y")
 
 
+def parse_ISO8601(isodate):
+    """
+    Parse the date/time portion of an ISO 8601 string into a datetime.
+    """
+    return datetime(year=int(isodate[0:4]),
+                    month=int(isodate[5:7]),
+                    day=int(isodate[8:10]),
+                    hour=int(isodate[11:13]),
+                    minute=int(isodate[14:16]),
+                    second=int(isodate[17:19]))
+
+
 def ISO8601_to_pretty_str(isodate, tz=0):
     """
     convert a ISO8601 in pretty formatted str format
@@ -138,12 +175,7 @@ def ISO8601_to_pretty_str(isodate, tz=0):
     if isodate is None:
         isodate = datetime_null().isoformat()
 
-    date = datetime(year=int(isodate[0:4]),
-                    month=int(isodate[5:7]),
-                    day=int(isodate[8:10]),
-                    hour=int(isodate[11:13]),
-                    minute=int(isodate[14:16]),
-                    second=int(isodate[17:19]))
+    date = parse_ISO8601(isodate)
 
     if tz != 0:
         tz_i, tz_d = divmod(tz, 1)
@@ -161,12 +193,7 @@ def ISO8601_to_day_str(isodate, tz=0):
     if isodate is None:
         isodate = datetime_null().isoformat()
 
-    date = datetime(year=int(isodate[0:4]),
-                    month=int(isodate[5:7]),
-                    day=int(isodate[8:10]),
-                    hour=int(isodate[11:13]),
-                    minute=int(isodate[14:16]),
-                    second=int(isodate[17:19]))
+    date = parse_ISO8601(isodate)
 
     return datetime_to_day_str(date, tz)
 

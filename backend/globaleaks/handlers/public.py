@@ -9,10 +9,24 @@ from globaleaks.models import get_localized_values
 from globaleaks.models.config import ConfigFactory, ConfigL10NFactory
 from globaleaks.orm import db_get, db_query, transact
 from globaleaks.state import State
+from globaleaks.utils.crypto import GCE
 
 
 default_questionnaires = ['default']
 default_questions = ['whistleblower_identity']
+
+# Hard cap on the field serialization recursion depth. Field trees are
+# serialized recursively (see serialize_field) and a reference field expands
+# the subtree of the template it points to via template_id; the effective depth
+# is therefore NOT bounded by the fieldgroup nesting limit enforced at write
+# time, which only follows fieldgroup_id. Chained or mutually-referencing
+# templates could otherwise drive serialize_field past the interpreter recursion
+# limit and crash every serialization, including the unauthenticated public API
+# (get_public_resources serializes questionnaires with serialize_templates=True).
+# This backstop bounds the recursion regardless of how the stored graph was
+# built (cycles and pre-existing data included) while staying well above any
+# realistic questionnaire depth.
+MAX_SERIALIZATION_DEPTH = 64
 
 trigger_map = {
     'field': models.FieldOptionTriggerField,
@@ -161,7 +175,11 @@ def db_prepare_contexts_serialization(session, contexts):
         for o in session.query(models.File).filter(models.File.name.in_(contexts_ids)):
             data['imgs'][o.name] = True
 
-        for o in session.query(models.ReceiverContext).filter(models.ReceiverContext.context_id.in_(contexts_ids)).order_by(models.ReceiverContext.order):
+        for o in session.query(models.ReceiverContext) \
+                        .join(models.User, models.User.id == models.ReceiverContext.receiver_id) \
+                        .filter(models.ReceiverContext.context_id.in_(contexts_ids),
+                                models.User.enabled.is_(True)) \
+                        .order_by(models.ReceiverContext.order):
             if o.context_id not in data['receivers']:
                 data['receivers'][o.context_id] = []
 
@@ -212,11 +230,16 @@ def db_prepare_fields_serialization(session, fields):
             fields_ids.append(f.template_override_id)
 
     tmp = copy.deepcopy(fields_ids)
+    visited = set()
     while tmp:
         fs = session.query(models.Field).filter(models.Field.fieldgroup_id.in_(tmp))
 
         tmp = []
         for f in fs:
+            if f.id in visited:  # pre-existing cycle in stored data: stop, don't hang
+                continue
+            visited.add(f.id)
+
             tmp.append(f.id)
             if f.template_id is not None:
                 tmp.append(f.template_id)
@@ -257,11 +280,19 @@ def db_serialize_node(session, tid, language):
     :return: The serialization of the public node configuration
     """
     languages = db_get_languages(session, tid)
-    ret = ConfigFactory(session, tid).serialize('public_node')
+    node = ConfigFactory(session, tid)
+    ret = node.serialize('public_node')
     ret.update(ConfigL10NFactory(session, tid).serialize('public_node', language))
+
+    # The address of an onion service withdrawn is not advertised
+    if not node.get_val('onionservice_enable'):
+        ret['onionservice'] = ''
 
     ret['start_time'] = State.start_time
     ret['root_tenant'] = tid == 1
+    # The cost of the key derivation the client has to match
+    ret['kdf_opslimit'] = GCE.options['OPSLIMIT']
+    ret['kdf_memlimit'] = GCE.options['MEMLIMIT']
     ret['languages_enabled'] = languages if ret['wizard_done'] else list(LANGUAGES_SUPPORTED_CODES)
     ret['languages_supported'] = LANGUAGES_SUPPORTED
 
@@ -276,8 +307,12 @@ def db_serialize_node(session, tid, language):
 
         root_tenant_l10n = ConfigL10NFactory(session, 1)
 
-        if ret['mode'] != 'default':
-            ret['onionservice'] = ret['subdomain'] + '.' + root_tenant_node.get_val('onionservice')
+        # A site not publishing an onion service of its own is reached as a subdomain of the one
+        # of the first site, while that one is published
+        if not ret['onionservice'] and ret['subdomain'] and root_tenant_node.get_val('onionservice_enable'):
+            root_onionservice = root_tenant_node.get_val('onionservice')
+            if root_onionservice:
+                ret['onionservice'] = ret['subdomain'] + '.' + root_onionservice
 
         if ret['mode'] not in ['default', 'demo']:
             ret['disable_privacy_badge'] = root_tenant_node.get_val('disable_privacy_badge')
@@ -370,7 +405,7 @@ def serialize_field_attr(attr, language):
     return ret
 
 
-def serialize_field(session, tid, field, language, data=None, serialize_templates=False, include_scoring=True):
+def serialize_field(session, tid, field, language, data=None, serialize_templates=False, include_scoring=True, depth=0):
     """
     Serialize a field
 
@@ -408,13 +443,12 @@ def serialize_field(session, tid, field, language, data=None, serialize_template
         attrs = {k: attrs.get(k, v) for k, v in State.field_attrs.get(f_to_serialize.type, {}).items()}
 
     children = []
-    if field.instance != 'reference' or serialize_templates:
-        children = [serialize_field(session, tid, f, language, data, serialize_templates=serialize_templates, include_scoring=include_scoring) for f in data['fields'].get(f_to_serialize.id, [])]
+    if (field.instance != 'reference' or serialize_templates) and depth < MAX_SERIALIZATION_DEPTH:
+        # depth bounds the recursion across both fieldgroup_id and template_id
+        # nesting; beyond the cap children are dropped so that an abusive or
+        # cyclic template graph cannot exhaust the interpreter recursion limit.
+        children = [serialize_field(session, tid, f, language, data, serialize_templates=serialize_templates, include_scoring=include_scoring, depth=depth + 1) for f in data['fields'].get(f_to_serialize.id, [])]
         children.sort(key=lambda f: (f['y'], f['x']))
-
-    # Enable voice features if questions of type voice are enabled
-    if tid in State.tenants and f_to_serialize.type == 'voice':
-        State.tenants[tid].microphone = True
 
     ret = {
         'id': field.id,
@@ -531,9 +565,6 @@ def db_get_questionnaires(session, tid, language, serialize_templates=False):
     :param serialize_templates: A boolean to require template serialization
     :return: A list of contexts descriptors
     """
-    if tid in State.tenants:
-        State.tenants[tid].microphone = False
-
     questionnaires = session.query(models.Questionnaire) \
                             .filter(models.Questionnaire.tid.in_({1, tid}),
                                     or_(models.Context.questionnaire_id == models.Questionnaire.id,
@@ -623,7 +654,8 @@ def db_get_receivers(session, tid, language):
     :return: A list of receivers descriptors
     """
     receivers = session.query(models.User).filter(models.User.role == models.EnumUserRole.receiver.value,
-                                                  models.User.tid == tid)
+                                                  models.User.tid == tid,
+                                                  models.User.enabled.is_(True))
     data = db_prepare_receivers_serialization(session, receivers)
 
     return [serialize_receiver(session, receiver, language, data) for receiver in receivers]

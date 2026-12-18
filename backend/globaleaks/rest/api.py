@@ -3,6 +3,7 @@
 #
 #   This file defines the URI mapping for the GlobaLeaks API and its factory
 import base64
+import contextlib
 import inspect
 import json
 import re
@@ -13,7 +14,7 @@ from typing import List, Tuple
 
 from sqlalchemy.orm.exc import NoResultFound
 
-from twisted.internet import defer
+from twisted.internet import address, defer
 from twisted.python.failure import Failure
 from twisted.web.resource import Resource
 from twisted.web.server import NOT_DONE_YET
@@ -70,7 +71,6 @@ api_spec = [
     ('/api/auth/receiptauth', auth.ReceiptAuthHandler),
     ('/api/auth/session', auth.SessionHandler),
     ('/api/auth/tenantauthswitch/', auth.TenantAuthSwitchHandler, r'/api/auth/tenantauthswitch/' + tid_regexp),
-    ('/api/auth/operatorauthswitch', auth.OperatorAuthSwitchHandler),
 
     # User Preferences Handler
     ('/api/user/preferences', user.UserInstance),
@@ -81,11 +81,14 @@ api_spec = [
 
     # Receiver Handlers
     ('/api/recipient/rtips', recipient.TipsCollection),
+    ('/api/recipient/rtips/search', recipient.TipsSearch),
     ('/api/recipient/rtips', recipient.rtip.RTipInstance, r'/api/recipient/rtips/' + uuid_regexp),
     ('/api/recipient/rtips', recipient.rtip.RTipCommentCollection, r'/api/recipient/rtips/' + uuid_regexp + r'/comments'),
     ('/api/recipient/rtips', recipient.rtip.IdentityAccessRequestsCollection, r'/api/recipient/rtips/' + uuid_regexp + r'/iars'),
     ('/api/recipient/rtips', recipient.export.ExportHandler, r'/api/recipient/rtips/' + uuid_regexp + r'/export'),
     ('/api/recipient/rtips', recipient.rtip.ReceiverFileUpload, r'/api/recipient/rtips/' + uuid_regexp + r'/rfiles'),
+    ('/api/recipient/rtips/insertion', recipient.insertion.RTipsInsertion),
+    ('/api/recipient/rtips/insertion/attachment', recipient.insertion.InsertionAttachment),
     ('/api/recipient/redactions', recipient.rtip.RTipRedactionCollection),
     ('/api/recipient/redactions', recipient.rtip.RTipRedactionCollection, r'/api/recipient/redactions/' + uuid_regexp),
     ('/api/recipient/rfiles', recipient.rtip.ReceiverFileDownload, r'/api/recipient/rfiles/' + uuid_regexp),
@@ -123,6 +126,7 @@ api_spec = [
     ('/api/admin/notification', admin.notification.NotificationInstance),
     ('/api/admin/fields', admin.field.FieldsCollection),
     ('/api/admin/fields', admin.field.FieldInstance, r'/api/admin/fields/' + key_regexp),
+    ('/api/admin/fields', admin.field.FieldOptionsCollection, r'/api/admin/fields/' + key_regexp + r'/options'),
     ('/api/admin/steps', admin.step.StepCollection),
     ('/api/admin/steps', admin.step.StepInstance, r'/api/admin/steps/' + uuid_regexp),
     ('/api/admin/fieldtemplates', admin.field.FieldTemplatesCollection),
@@ -287,7 +291,9 @@ class APIResourceWrapper(Resource):
         self.static_routes = {}
 
         for prefix, handler, regexp in api_spec:
-            if not hasattr(handler, '_decorated'):
+            # The class is looked at on its own: a handler subclassing another one already
+            # decorated inherits its mark, and would otherwise be served with no checks at all
+            if '_decorated' not in vars(handler):
                 handler._decorated = True
                 for m in ['delete', 'get', 'put', 'post']:
                     # head and options method are intentionally not considered here
@@ -367,9 +373,7 @@ class APIResourceWrapper(Resource):
 
         if isinstance(e, NoResultFound):
             e = errors.ResourceNotFound
-        elif isinstance(e, errors.GLException):
-            pass
-        else:
+        elif not isinstance(e, errors.GLException):
             e = errors.InternalServerError('Unexpected')
             e.tid = request.tid
             e.url = request.hostname + request.path
@@ -406,7 +410,11 @@ class APIResourceWrapper(Resource):
         request.finished = False
         request.nonce = base64.b64encode(secrets.token_bytes(16))
 
-        request.client_ip = request.getClientIP()
+        client_address = request.getClientAddress()
+        if isinstance(client_address, (address.IPv4Address, address.IPv6Address)):
+            request.client_ip = client_address.host
+        else:
+            request.client_ip = None
         if isinstance(request.client_ip, bytes):
             request.client_ip = request.client_ip.decode()
 
@@ -429,7 +437,7 @@ class APIResourceWrapper(Resource):
             request.tid = State.tenant_hostname_id_map.get(request.hostname)
 
         if request.tid == 1:
-            try:
+            with contextlib.suppress(Exception):
                 m = COMPILED_RE_TID_UUID.match(request.path)
                 if m:
                     tid_bytes, rest = m.groups()
@@ -445,15 +453,9 @@ class APIResourceWrapper(Resource):
                         if tid is not None:
                             request.tid = tid
                             request.path = rest
-            except Exception:
-                pass
 
         if request.path == b'/index.html':
-            request.redirect(b'/')
-            return b''
-
-        if request.path == b'/':
-            request.path = b'/index.html'
+            request.path = b'/'
 
         if request.tid is None:
             # Tentative domain correction in relation to presence / absence of 'www.' prefix
@@ -550,6 +552,10 @@ class APIResourceWrapper(Resource):
                 # and fill temporary files.
                 decorators.check_session_or_token(h)
                 decorators.check_authentication(h, h.check_roles)
+                # Enforce the DPoP proof binding (including single-use jti replay
+                # protection) before processing the upload body. Chunk retries are
+                # disabled client-side, so each chunk carries a distinct proof.
+                decorators.check_dpop(h)
 
                 h.process_file_upload()
             except Exception as e:
@@ -593,13 +599,24 @@ class APIResourceWrapper(Resource):
 
             request.finish()
 
-        d = defer.maybeDeferred(f, h, *groups).addCallbacks(concludeHandlerSuccess, concludeHandlerFailure)
+        d = defer.maybeDeferred(f, h, *groups)
+
+        if h.uploaded_file is not None:
+            d.addBoth(h.conclude_file_upload)
+
+        d.addCallbacks(concludeHandlerSuccess, concludeHandlerFailure)
 
         def _finish(_ret):
             request.finished = True
 
         request.notifyFinish().addBoth(_finish)
-        request.notifyFinish().addErrback(lambda _: d.cancel())
+
+        # The handling of an uploaded file is carried on when the client
+        # disconnects: cancelled, the file could be left registered and not
+        # written, and its outcome, on which the re-send of its last chunk
+        # depends (see BaseHandler.process_file_upload), would not be known
+        if h.uploaded_file is None:
+            request.notifyFinish().addErrback(lambda _: d.cancel())
 
         return NOT_DONE_YET
 
@@ -630,7 +647,7 @@ class APIResourceWrapper(Resource):
                           b"report-to csp-endpoint")
 
         # CSP Policy on the entry point
-        if request.path == b'/index.html':
+        if request.path == b'/':
             request.setHeader(b'Content-Security-Policy',
                               b"base-uri 'none';"
                               b"connect-src 'self';"
@@ -685,9 +702,8 @@ class APIResourceWrapper(Resource):
         request.setHeader(b'Reporting-Endpoints', "csp-endpoint=\"/api/report\"")
 
         # Disable features that could be used to deanonymize the user
-        microphone = False
-        if request.tid in State.tenants and getattr(State.tenants[request.tid], 'microphone', False):
-            microphone = True
+        microphone = request.tid in State.tenants and \
+                     State.tenants[request.tid].cache.get('microphone', False)
 
         # Prevent usage of the unused permissions listed in: https://developer.mozilla.org/en-US/docs/Web/API/Permissions
         request.setHeader(b'Permissions-Policy', b"accelerometer=(),"
@@ -755,9 +771,10 @@ class APIResourceWrapper(Resource):
 
         cache = tenant.cache
 
+        # The bytes that are not UTF-8 name no language
         raw_header = request.headers.get(
             b'accept-language', b''
-        ).decode()
+        ).decode(errors='ignore')
 
         for lang in parse_accept_language(raw_header):
             for candidate in expand_language(lang):

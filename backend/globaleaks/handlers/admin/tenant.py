@@ -1,6 +1,6 @@
 # -*- coding: UTF-8
-from nacl.encoding import Base64Encoder
 from sqlalchemy import and_, func, or_
+from twisted.internet.defer import inlineCallbacks
 
 from globaleaks import models
 from globaleaks.db.appdata import load_appdata, db_load_defaults
@@ -12,6 +12,7 @@ from globaleaks.models import config, profiles, serializers
 from globaleaks.models.config import db_get_configs, \
     db_get_config_variable, db_set_config_variable
 from globaleaks.orm import db_del, db_get, transact, tw
+from globaleaks.rekeying import db_pq_escrow_key
 from globaleaks.rest import errors, requests
 from globaleaks.utils.crypto import GCE
 from globaleaks.utils.log import log
@@ -97,6 +98,12 @@ def db_create(session, desc):
 
     models.config.initialize_config(session, t.id, desc['mode'])
 
+    # A site speaks the language of the platform that creates it: the pages of a site
+    # are read by the public of that platform, and the default of the application
+    # would leave them in a language nobody there has chosen
+    if t.id != 1:
+        db_set_config_variable(session, t.id, 'default_language', language)
+
     if t.id == 1:
         key, cert = gen_selfsigned_certificate()
         db_set_config_variable(session, 1, 'https_selfsigned_key', key)
@@ -123,7 +130,7 @@ def create_and_initialize(session, desc, *args, **kwargs):
     t = db_create(session, desc, *args, **kwargs)
 
     wizard = {
-        'node_language': 'en',
+        'node_language': db_get_config_variable(session, 1, 'default_language'),
         'node_name': desc['name'],
         'profile': 'default',
         'skip_admin_account_creation': True,
@@ -141,8 +148,12 @@ def db_get_tenant_list(session):
 
     configs = db_get_configs(session, 'tenant')
 
-    for t, s in session.query(models.Tenant, models.Subscriber).join(models.Subscriber, models.Subscriber.tid == models.Tenant.id, isouter=True):
-        tenant_dict = serializers.serialize_tenant(session, t, configs[t.id])
+    signups = {s.tid: s for s in session.query(*models.Subscriber.__table__.columns)}
+
+    for t in session.query(models.Tenant.id, models.Tenant.creation_date, models.Tenant.active):
+        tenant_dict = serializers.serialize_tenant(session, t, configs.get(t.id))
+
+        s = signups.get(t.id)
         if s:
             tenant_dict['signup'] = serializers.serialize_signup(s)
 
@@ -170,8 +181,6 @@ def db_wizard(session, tid, hostname, request):
     :param hostname: The hostname to be configured
     :param request: A user request
     """
-    admin_password = receiver_password = ''
-
     language = request['node_language']
 
     root_tenant_node = config.ConfigFactory(session, 1)
@@ -204,12 +213,12 @@ def db_wizard(session, tid, hostname, request):
     profiles.load_profile(session, tid, request['profile'])
 
     if encryption and escrow:
-        crypto_escrow_prv_key, crypto_escrow_pub_key = GCE.generate_keypair()
+        crypto_escrow_prv_key, crypto_escrow_pub_key = GCE.generate_keypair(pq=db_pq_escrow_key(session, tid))
 
         node.set_val('crypto_escrow_pub_key', crypto_escrow_pub_key)
 
         if  tid != 1 and root_tenant_node.get_val('crypto_escrow_pub_key'):
-            node.set_val('crypto_escrow_prv_key', Base64Encoder.encode(GCE.asymmetric_encrypt(root_tenant_node.get_val('crypto_escrow_pub_key'), crypto_escrow_prv_key)))
+            node.set_val('crypto_escrow_prv_key', GCE.asymmetric_encrypt_b64(root_tenant_node.get_val('crypto_escrow_pub_key'), crypto_escrow_prv_key))
 
     if not request['skip_admin_account_creation']:
         admin_desc = models.User().dict(language)
@@ -219,13 +228,12 @@ def db_wizard(session, tid, hostname, request):
         admin_desc['mail_address'] = request['admin_mail_address']
         admin_desc['language'] = language
         admin_desc['role'] = 'admin'
-        admin_desc['pgp_key_remove'] = False
         admin_user = db_create_user(session, tid, None, admin_desc, language)
         admin_user.password_change_needed = (tid != 1)
 
         if encryption and escrow:
             node.set_val('crypto_escrow_pub_key', crypto_escrow_pub_key)
-            admin_user.crypto_escrow_prv_key = Base64Encoder.encode(GCE.asymmetric_encrypt(admin_user.crypto_pub_key, crypto_escrow_prv_key))
+            admin_user.crypto_escrow_prv_key = GCE.asymmetric_encrypt_b64(admin_user.crypto_pub_key, crypto_escrow_prv_key)
 
     if not request['skip_recipient_account_creation']:
         receiver_desc = models.User().dict(language)
@@ -235,7 +243,6 @@ def db_wizard(session, tid, hostname, request):
         receiver_desc['mail_address'] = request['receiver_mail_address']
         receiver_desc['language'] = language
         receiver_desc['role'] = 'receiver'
-        receiver_desc['pgp_key_remove'] = False
         receiver_user = db_create_user(session, tid, None, receiver_desc, language)
         receiver_user.password_change_needed = (tid != 1)
 
@@ -316,6 +323,7 @@ class TenantCollection(BaseHandler):
         """
         return get_tenant_list()
 
+    @inlineCallbacks
     def post(self):
         """
         Create a new tenant
@@ -323,7 +331,12 @@ class TenantCollection(BaseHandler):
         request = self.validate_request(self.request.content.read(),
                                         requests.AdminTenantDesc)
 
-        return create_and_initialize(request)
+        t = yield create_and_initialize(request)
+
+        # Only the new tenant is loaded, and not all of them once more
+        self.invalidate_cache_tid = t['id']
+
+        return t
 
 
 class TenantInstance(BaseHandler):
@@ -341,10 +354,19 @@ class TenantInstance(BaseHandler):
         request = self.validate_request(self.request.content.read(),
                                         requests.AdminTenantDesc)
 
+        # Only the tenant updated is refreshed, and not all of them
+        self.invalidate_cache_tid = int(tid)
+
         return update(int(tid), request)
 
+    @inlineCallbacks
     def delete(self, tid):
         """
         Delete the specified tenant.
         """
-        return tw(db_del, models.Tenant, models.Tenant.id == int(tid))
+        yield self.check_confirmation()
+
+        # The tenant deleted is unloaded with no need to refresh all the others
+        self.invalidate_cache_tid = int(tid)
+
+        yield tw(db_del, models.Tenant, models.Tenant.id == int(tid))

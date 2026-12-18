@@ -1,15 +1,15 @@
 # Handlers dealing with custodian user functionalities
 
-from nacl.encoding import Base64Encoder
 
 from globaleaks import models
 from globaleaks.handlers.admin.context import admin_serialize_context
 from globaleaks.handlers.admin.node import db_admin_serialize_node
 from globaleaks.handlers.admin.notification import db_get_notification
-from globaleaks.handlers.base import BaseHandler
+from globaleaks.handlers.base import BaseHandler, db_tip_key, with_tip_key
+from globaleaks.handlers.public import db_get_submission_statuses
 from globaleaks.handlers.user import user_serialize_user
 from globaleaks.models import serializers
-from globaleaks.orm import db_log, transact
+from globaleaks.orm import db_log, db_write_lock, transact
 from globaleaks.rest import requests
 from globaleaks.state import State
 from globaleaks.utils.crypto import GCE
@@ -21,22 +21,27 @@ from globaleaks.utils.utility import datetime_now
 def get_identityaccessrequest_list(session, tid, user_id, user_key):
     ret = []
 
-    for iarc, iar in session.query(models.IdentityAccessRequestCustodian, models.IdentityAccessRequest) \
+    # The key of the user is deserialized once for all the requests
+    decrypt = GCE.asymmetric_decryptor_b64(user_key) if user_key else None
+
+    for iarc, iar, itip in session.query(models.IdentityAccessRequestCustodian, models.IdentityAccessRequest, models.InternalTip) \
                             .filter(models.IdentityAccessRequestCustodian.identityaccessrequest_id == models.IdentityAccessRequest.id,
                                     models.IdentityAccessRequestCustodian.custodian_id == user_id,
                                     models.IdentityAccessRequest.internaltip_id == models.InternalTip.id,
                                     models.InternalTip.tid == tid) \
                             .order_by(models.IdentityAccessRequest.request_date.desc()):
         elem = serializers.serialize_identityaccessrequest(session, iar)
+        elem['submission_progressive'] = itip.progressive
+        elem['submission_date'] = itip.creation_date
 
         if iarc.crypto_tip_prv_key:
-            crypto_tip_prv_key = GCE.asymmetric_decrypt(user_key, Base64Encoder.decode(iarc.crypto_tip_prv_key))
+            crypto_tip_prv_key = decrypt(iarc.crypto_tip_prv_key)
 
             if elem['request_motivation']:
-                elem['request_motivation'] = GCE.asymmetric_decrypt(crypto_tip_prv_key, Base64Encoder.decode(elem['request_motivation'])).decode()
+                elem['request_motivation'] = GCE.content_decrypt_b64(crypto_tip_prv_key, elem['request_motivation']).decode()
 
             if elem['reply_motivation']:
-                elem['reply_motivation'] = GCE.asymmetric_decrypt(crypto_tip_prv_key, Base64Encoder.decode(elem['reply_motivation'])).decode()
+                elem['reply_motivation'] = GCE.content_decrypt_b64(crypto_tip_prv_key, elem['reply_motivation']).decode()
 
         ret.append(elem)
 
@@ -76,6 +81,8 @@ def db_create_identity_access_reply_notifications(session, itip, iar):
         else:
             data['notification'] = db_get_notification(session, 1, user.language)
 
+        data['submission_statuses'] = db_get_submission_statuses(session, user.tid, user.language)
+
         subject, body = Templating().get_mail_subject_and_body(data)
 
         session.add(models.Mail({
@@ -87,15 +94,21 @@ def db_create_identity_access_reply_notifications(session, itip, iar):
 
 
 @transact
-def update_identityaccessrequest(session, tid, user_id, identityaccessrequest_id, request):
+def _update_identityaccessrequest(session, tid, user_id, identityaccessrequest_id, request, tip_keys=None):
+    db_write_lock(session)
+
     iar, iarc, itip = session.query(models.IdentityAccessRequest, models.IdentityAccessRequestCustodian, models.InternalTip) \
                              .filter(models.IdentityAccessRequest.id == identityaccessrequest_id,
                                      models.IdentityAccessRequestCustodian.identityaccessrequest_id == models.IdentityAccessRequest.id,
                                      models.IdentityAccessRequestCustodian.custodian_id == user_id,
-                                     models.InternalTip.id == models.IdentityAccessRequest.internaltip_id).one()
+                                     models.InternalTip.id == models.IdentityAccessRequest.internaltip_id,
+                                     models.InternalTip.tid == tid).one()
 
     if request['reply_motivation'] and itip.crypto_tip_pub_key:
-        request['reply_motivation'] = Base64Encoder.encode(GCE.asymmetric_encrypt(itip.crypto_tip_pub_key, request['reply_motivation']))
+        # Encrypted in a copy: the transaction may be performed again
+        request = dict(request)
+        tip_prv_key = db_tip_key(tip_keys, iarc.crypto_tip_prv_key)
+        request['reply_motivation'] = GCE.content_encrypt_b64(itip.crypto_tip_pub_key, request['reply_motivation'], tip_prv_key)
 
     if iar.reply == 'pending':
         iar.reply_date = datetime_now()
@@ -113,6 +126,13 @@ def update_identityaccessrequest(session, tid, user_id, identityaccessrequest_id
     return serializers.serialize_identityaccessrequest(session, iar)
 
 
+def update_identityaccessrequest(tid, user_id, identityaccessrequest_id, request, user_cc=None):
+    """
+    Perform _update_identityaccessrequest with the key of the report, decrypted in a thread (see with_tip_key)
+    """
+    return with_tip_key(tid, 'custodian', user_id, identityaccessrequest_id, user_cc, _update_identityaccessrequest, tid, user_id, identityaccessrequest_id, request)
+
+
 class IdentityAccessRequestInstance(BaseHandler):
     """
     This handler allow custodians to manage an identity access request by a receiver
@@ -124,7 +144,8 @@ class IdentityAccessRequestInstance(BaseHandler):
         return update_identityaccessrequest(self.request.tid,
                                             self.session.user_id,
                                             identityaccessrequest_id,
-                                            request)
+                                            request,
+                                            self.session.cc)
 
 
 class IdentityAccessRequestsCollection(BaseHandler):

@@ -4,7 +4,7 @@ import txtorcon
 
 from txtorcon import build_local_tor_connection
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred
+from twisted.internet.defer import Deferred, inlineCallbacks
 from txtorcon import TorConfig
 
 from globaleaks.services.service import Service
@@ -36,15 +36,16 @@ class Tor(Service):
         super().stop()
 
         if self.tor_conn is None:
-            return
+            return None
 
         tor_conn = self.tor_conn
         self.tor_conn = None
         return tor_conn.protocol.quit()
 
     def load_onion_service(self, tid, hostname, key):
-        if self.tor_conn is None:
-            return
+        # A site disabled or deleted meanwhile is not published
+        if self.tor_conn is None or tid not in State.tenants or not State.tenants[tid].cache.onionservice_enable:
+            return None
 
         onion_service = None
 
@@ -63,14 +64,22 @@ class Tor(Service):
             if tid in State.tenants:
                 State.tenants[tid].ephs = onion_service
 
+            if tid not in State.tenants or not State.tenants[tid].cache.onionservice_enable:
+                if tid in State.tenants:
+                    return self.unload_onion_service(tid)
+                try:
+                    return onion_service.remove()
+                except AttributeError:
+                    return onion_service.remove_from_tor(self.tor_conn.protocol)
+
             log.err('Initialization of onion-service %s completed.', onion_service.hostname, tid=tid)
 
         try:
-            from txtorcon.onion import EphemeralOnionService
+            from txtorcon.onion import EphemeralOnionService  # noqa: PLC0415
             onion_service = EphemeralOnionService.create(reactor, config, [hs_loc], private_key=key)
             return onion_service.addCallbacks(init_callback)  # pylint: disable=no-member
         except ImportError:
-            from txtorcon.torconfig import EphemeralHiddenService
+            from txtorcon.torconfig import EphemeralHiddenService  # noqa: PLC0415
             onion_service = EphemeralHiddenService(hs_loc, key)
             return onion_service.add_to_tor(self.tor_conn.protocol).addCallbacks(init_callback)  # pylint: disable=no-member
 
@@ -79,20 +88,34 @@ class Tor(Service):
             return
 
         for tid in self.state.tenants:
+            # The onion service of a disabled site is withdrawn; its key is kept, so that the
+            # same address comes back once the site is enabled again
+            if not self.state.tenants[tid].cache.onionservice_enable:
+                self.unload_onion_service(tid)
+                continue
+
             if self.state.tenants[tid].cache.tor_onion_key and not hasattr(self.state.tenants[tid], 'ephs'):
                 # Track that the onion service is starting
                 self.state.tenants[tid].ephs = False
                 self.load_onion_service(tid, self.state.tenants[tid].cache.onionservice, self.state.tenants[tid].cache.tor_onion_key)
 
+    @inlineCallbacks
     def unload_onion_service(self, tid):
         if self.tor_conn is None:
             return
 
-        if hasattr(self.state.tenants[tid], 'ephs') and self.state.tenants[tid].ephs:
+        tenant = self.state.tenants.get(tid)
+        if tenant is not None and hasattr(tenant, 'ephs') and tenant.ephs and not getattr(tenant, 'onion_service_removing', False):
+            tenant.onion_service_removing = True
             try:
-                self.state.tenants[tid].ephs.remove()
-            except AttributeError:
-                yield self.state.tenants[tid].ephs.remove_from_tor(self.tor_conn.protocol)
+                try:
+                    yield tenant.ephs.remove()
+                except AttributeError:
+                    yield tenant.ephs.remove_from_tor(self.tor_conn.protocol)
+
+                del tenant.ephs
+            finally:
+                del tenant.onion_service_removing
 
     def operation(self):
         restart_deferred = Deferred()
@@ -103,6 +126,10 @@ class Tor(Service):
             self.tor_conn.protocol.on_disconnect = restart_deferred
 
             log.err('Successfully connected to Tor control port')
+
+            for tenant in self.state.tenants.values():
+                if hasattr(tenant, 'ephs'):
+                    del tenant.ephs
 
             self.load_all_onion_services()
 
@@ -115,11 +142,11 @@ class Tor(Service):
             restart_deferred.callback(None)
 
         if not os.path.exists(self.state.settings.tor_control):
-            startup_errback(Exception('Tor control port not open on %s; waiting for Tor to become available' % self.state.settings.tor_control))
+            startup_errback(Exception(f'Tor control port not open on {self.state.settings.tor_control}; waiting for Tor to become available'))
             return deferred_sleep(1)
 
         if not os.access(self.state.settings.tor_control, os.R_OK):
-            startup_errback(Exception('Unable to access %s; manual permission recheck needed' % self.state.settings.tor_control))
+            startup_errback(Exception(f'Unable to access {self.state.settings.tor_control}; manual permission recheck needed'))
             return deferred_sleep(1)
 
         def connect(_):

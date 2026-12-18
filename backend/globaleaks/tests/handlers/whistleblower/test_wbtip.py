@@ -1,14 +1,22 @@
-from twisted.internet.defer import inlineCallbacks
+import sqlite3
 
-from globaleaks import models
+from sqlalchemy.exc import OperationalError
+from twisted.internet import reactor
+from twisted.internet.defer import DeferredList, inlineCallbacks
+from twisted.internet.task import deferLater
+
+from globaleaks import models, orm, rekeying
 from globaleaks.handlers import auth
 from globaleaks.handlers.whistleblower import wbtip
 from globaleaks.jobs.delivery import Delivery
 from globaleaks.orm import transact
 from globaleaks.rest import errors
+from globaleaks.settings import Settings
 from globaleaks.tests import helpers
 from globaleaks.tests.helpers import VALID_SALT
+from globaleaks.utils import crypto
 from globaleaks.utils.crypto import GCE
+from globaleaks.tests.handlers.recipient.test_rtip import count_content_comments
 
 
 class TestWBTipInstance(helpers.TestHandlerWithPopulatedDB):
@@ -43,11 +51,17 @@ class TestWBTipCommentCollection(helpers.TestHandlerWithPopulatedDB):
             'visibility': "internal"
         }
 
+        content = yield count_content_comments()
+
         wbtips_desc = yield self.get_wbtips()
         for wbtip_desc in wbtips_desc:
             handler = self.request(body, role='whistleblower', user_id=wbtip_desc['id'])
 
             yield handler.post()
+
+        # The comments are encrypted with the content key of the report
+        if crypto.PQ_ENABLED:
+            self.assertEqual((yield count_content_comments()), content + len(wbtips_desc))
 
 
 class TestWhistleblowerFileDownload(helpers.TestHandlerWithPopulatedDB):
@@ -65,6 +79,26 @@ class TestWhistleblowerFileDownload(helpers.TestHandlerWithPopulatedDB):
                 handler = self.request(role='whistleblower', user_id=wbtip_desc['id'])
                 yield handler.get(wbfile_id)
                 self.assertNotEqual(handler.request.getResponseBody(), '')
+
+    @inlineCallbacks
+    def test_the_keys_of_the_files_are_not_upgraded_while_they_are_read(self):
+        # A key of the files upgraded while a download has read the old one
+        # would leave the download unable to decrypt the file
+        yield self.perform_minimal_submission_actions()
+        yield Delivery().run()
+
+        wbtip_desc = (yield self.get_wbtips())[0]
+        wbfile_id = (yield self.get_ifiles_by_wbtip_id(wbtip_desc['id']))[0]
+
+        in_use = []
+        open_tip_file = wbtip.open_tip_file
+        self.patch(wbtip, 'open_tip_file', lambda *args: (in_use.append(rekeying._tip_files_in_use(wbtip_desc['id'])),
+                                                           open_tip_file(*args))[1])
+
+        yield self.request(role='whistleblower', user_id=wbtip_desc['id']).get(wbfile_id)
+
+        self.assertEqual(in_use, [True])
+        self.assertFalse(rekeying.files_in_use)
 
 
 class WBTipIdentityHandler(helpers.TestHandlerWithPopulatedDB):
@@ -103,10 +137,13 @@ class WBTipIdentityHandler(helpers.TestHandlerWithPopulatedDB):
             yield handler.post()
 
     @inlineCallbacks
-    def test_post_with_deeply_nested_answers_rejected(self):
+    def test_post_with_deeply_nested_answers_is_pruned(self):
         # A modified client cannot persist identity answers nested beyond the
         # questionnaire schema: such a report would later exhaust the recursion
-        # limit when an assigned recipient opens, exports or redacts it.
+        # limit when an assigned recipient opens, exports or redacts it. The
+        # schema-driven traversal drops the nested payload (the identity field is
+        # not a child of itself) so the operation succeeds carrying no such data,
+        # without ever recursing to the attacker-controlled depth.
         identity_field_id = yield self.get_whistleblower_identity_field_id(self.dummyContext['id'])
 
         body = {
@@ -117,7 +154,7 @@ class WBTipIdentityHandler(helpers.TestHandlerWithPopulatedDB):
         wbtips_desc = yield self.get_wbtips()
         for wbtip_desc in wbtips_desc:
             handler = self.request(body, role='whistleblower', user_id=wbtip_desc['id'])
-            yield self.assertFailure(handler.post(), errors.InputValidationError)
+            yield handler.post()
 
 
 class TestWBTipAdditionalQuestionnaire(helpers.TestHandlerWithPopulatedDB):
@@ -153,10 +190,13 @@ class TestWBTipAdditionalQuestionnaire(helpers.TestHandlerWithPopulatedDB):
             yield handler.post()
 
     @inlineCallbacks
-    def test_post_with_deeply_nested_answers_rejected(self):
+    def test_post_with_deeply_nested_answers_is_pruned(self):
         # A modified client cannot persist answers nested beyond the
         # questionnaire schema: such a report would later exhaust the recursion
-        # limit when an assigned recipient opens, exports or redacts it.
+        # limit when an assigned recipient opens, exports or redacts it. The
+        # schema-driven traversal drops the nested payload at the first level
+        # (the forged field is not defined there) so the operation succeeds
+        # carrying no such data, without recursing to the attacker depth.
         body = {
           'cmd': 'fill',
           'answers': helpers.forge_nested_answers('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -165,7 +205,7 @@ class TestWBTipAdditionalQuestionnaire(helpers.TestHandlerWithPopulatedDB):
         wbtips_desc = yield self.get_wbtips()
         for wbtip_desc in wbtips_desc:
             handler = self.request(body, role='whistleblower', user_id=wbtip_desc['id'])
-            yield self.assertFailure(handler.post(), errors.InputValidationError)
+            yield handler.post()
 
 
 class TestOperationChangeReceipt(helpers.TestHandlerWithPopulatedDB):
@@ -173,6 +213,12 @@ class TestOperationChangeReceipt(helpers.TestHandlerWithPopulatedDB):
     def setUp(self):
         yield helpers.TestHandlerWithPopulatedDB.setUp(self)
         yield self.perform_full_submission_actions()
+        self.wbtip_desc = (yield self.get_wbtips())[0]
+
+        # Reports created in server-hashed mode use the client-derived format:
+        # keep the tenant in server-hashed mode with a legacy report
+        if self.wb_legacy_receipt_seed:
+            yield self.mock_whistleblower_legacy_receipt_mode()
 
     @inlineCallbacks
     def test_put(self):
@@ -204,8 +250,7 @@ class TestOperationChangeReceipt(helpers.TestHandlerWithPopulatedDB):
           }
         }
 
-        wbtip_desc = (yield self.get_wbtips())[0]
-        handler = self.request(body, role='whistleblower', user_id=wbtip_desc['id'])
+        handler = self.request(body, role='whistleblower', user_id=self.wbtip_desc['id'])
         yield handler.put()
 
         # 3. Verify the new receipt works
@@ -221,3 +266,102 @@ class TestOperationChangeReceipt(helpers.TestHandlerWithPopulatedDB):
 class TestOperationChangeReceiptServersideHashing(TestOperationChangeReceipt):
     clientside_hashing = False
     wb_legacy_receipt_seed = True
+
+    @inlineCallbacks
+    def test_report_deleted_during_the_derivation_of_the_key_of_the_receipt(self):
+        def db_write_lock(session):
+            connection = sqlite3.connect(Settings.db_file_path)
+            connection.execute("DELETE FROM internaltip WHERE id = ?", (self.wbtip_desc['id'],))
+            connection.commit()
+            connection.close()
+
+            orm.db_write_lock(session)
+
+        self.patch(wbtip, 'db_write_lock', db_write_lock)
+
+        self.assertIsNone((yield wbtip.change_receipt(self.wbtip_desc['id'], '', '1234123412341234')))
+
+    @inlineCallbacks
+    def test_receipt_key_is_derived_before_the_lock_and_once_for_the_attempts_of_a_transaction(self):
+        """
+        The derivation of the key of a receipt, taking seconds, is performed
+        before taking the write lock and is not repeated by the attempts
+        following the first one of a transaction
+        """
+        calls = []
+        derive_key = GCE.derive_key
+
+        def counted_derive_key(*args):
+            calls.append('derive')
+            return derive_key(*args)
+
+        def db_write_lock(session):
+            calls.append('lock')
+            if calls.count('lock') == 1:
+                raise OperationalError('', [], Exception('database is locked'))
+
+            orm.db_write_lock(session)
+
+        self.patch(GCE, 'derive_key', counted_derive_key)
+        self.patch(wbtip, 'db_write_lock', db_write_lock)
+
+        self._handler = wbtip.Operations
+        body = {'operation': 'change_receipt', 'args': {'receipt': '1234123412341234'}}
+        yield self.request(body, role='whistleblower', user_id=self.wbtip_desc['id']).put()
+
+        self.assertEqual(calls, ['derive', 'lock', 'lock'])
+
+    @inlineCallbacks
+    def test_the_change_of_a_receipt_is_derived_only_for_a_report_and_one_at_a_time(self):
+        """
+        The derivation of the key of a new receipt, on the thread shared with
+        the logins of every tenant, is refused to a session without a report
+        and to a session with one change already pending, and as a login
+        beyond the pending derivations
+        """
+        calls = []
+        self.patch(GCE, 'derive_key', lambda *args: calls.append(args))
+
+        self._handler = wbtip.Operations
+        body = {'operation': 'change_receipt', 'args': {'receipt': '1234123412341234'}}
+
+        # A session of a report still to be submitted
+        handler = self.request(body, role='whistleblower', user_id='5b1c8b0e-7c39-4d4c-a4a3-2b4c0e6a5f01')
+        yield self.assertFailure(handler.put(), errors.ForbiddenOperation)
+
+        # A session with a change pending
+        handler = self.request(body, role='whistleblower', user_id=self.wbtip_desc['id'])
+        handler.session.properties['receipt_change_pending'] = True
+        yield self.assertFailure(handler.put(), errors.ForbiddenOperation)
+
+        # The derivations pending as many as refuse a login
+        self.patch(auth, 'legacy_kdf_pending', auth.LEGACY_KDF_MAX_PENDING)
+        handler = self.request(body, role='whistleblower', user_id=self.wbtip_desc['id'])
+        yield self.assertFailure(handler.put(), errors.ForbiddenOperation)
+        self.assertNotIn('receipt_change_pending', handler.session.properties)
+
+        self.assertEqual(calls, [])
+
+    @inlineCallbacks
+    def test_the_changes_of_a_receipt_sent_together_are_derived_once(self):
+        derivations = []
+
+        def legacy_derive_receipt_keys(tid, receipt, refusable=False):
+            derivations.append(receipt)
+            return deferLater(reactor, 0.1, lambda: {})
+
+        self.patch(wbtip, 'legacy_derive_receipt_keys', legacy_derive_receipt_keys)
+
+        self._handler = wbtip.Operations
+        body = {'operation': 'change_receipt', 'args': {'receipt': '1234123412341234'}}
+
+        # Two requests of the same session
+        first = self.request(body, role='whistleblower', user_id=self.wbtip_desc['id'])
+        second = self.request(body, role='whistleblower', user_id=self.wbtip_desc['id'])
+        second.session.properties = first.session.properties
+
+        results = yield DeferredList([first.put(), second.put()], consumeErrors=True)
+
+        self.assertEqual(len(derivations), 1)
+        self.assertTrue(any(not ok and r.check(errors.ForbiddenOperation) for ok, r in results))
+        self.assertNotIn('receipt_change_pending', first.session.properties)

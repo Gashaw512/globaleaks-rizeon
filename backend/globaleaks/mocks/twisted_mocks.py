@@ -1,12 +1,7 @@
-import hmac
-import hashlib
-
 from io import BytesIO as StringIO
 
 from twisted import version as _twisted_version
-from twisted.internet import address
 from twisted.logger import ILogObserver, Logger
-from twisted.mail._cred import CramMD5ClientAuthenticator
 from twisted.python import log
 from twisted.web import http_headers
 from twisted.web.http import HTTPChannel, Request
@@ -19,13 +14,6 @@ from globaleaks.rest.errors import InputValidationError
 
 def null_function(*args, **kw):
     pass
-
-
-def mock_Request_getClientIP(self):
-    if isinstance(self.client, (address.IPv4Address, address.IPv6Address)):
-        return self.client.host
-
-    return None
 
 
 def mock_Request_gotLength(self, length):
@@ -41,20 +29,6 @@ def mock_Request_gotLength(self, length):
 def mock_Request_redirect(self, url):
     self.setResponseCode(301)
     self.setHeader(b"location", url)
-
-
-_orig_request_write = Request.write
-def mock_Request_write(self, data):
-    # Backport Twisted #9410 from  19.7.0
-    if self._disconnected:
-        return
-
-    return _orig_request_write(self, data)
-
-
-def mock_CramMD5ClientAuthenticator_challengeResponse(self, secret, chal):
-    response = hmac.HMAC(secret, chal, digestmod=hashlib.md5).hexdigest()
-    return self.user + b' ' + response.encode('ascii')
 
 
 def mock_HTTPChannel_finishRequestBody(self, data):
@@ -88,11 +62,9 @@ def mock_Headers_addRawHeader(self, name, value):
     return _orig_Headers_addRawHeader(self, name, _sanitize_linear_whitespace(value))
 
 
-Request.getClientIP = mock_Request_getClientIP
 Request.gotLength = mock_Request_gotLength
 Request.parseCookies = null_function
 Request.redirect = mock_Request_redirect
-Request.write = mock_Request_write
 
 if (_twisted_version.major, _twisted_version.minor) < (24, 7):
     HTTPChannel._finishRequestBody = mock_HTTPChannel_finishRequestBody
@@ -101,11 +73,9 @@ if not hasattr(http_headers, "_sanitizeLinearWhitespace"):
     Headers.setRawHeaders = mock_Headers_setRawHeaders
     Headers.addRawHeader = mock_Headers_addRawHeader
 
-CramMD5ClientAuthenticator.challengeResponse = mock_CramMD5ClientAuthenticator_challengeResponse
-
 
 @implementer(ILogObserver)
-class NullObserver(object):
+class NullObserver:
     def __call__(self, event):
         pass
 

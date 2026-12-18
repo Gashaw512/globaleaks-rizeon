@@ -26,10 +26,10 @@ from globaleaks.utils.fs import read_json_file
 from globaleaks.utils.log import log, openLogFile
 from globaleaks.utils.mail import sendmail
 from globaleaks.utils.objectdict import ObjectDict
-from globaleaks.utils.pgp import PGPContext
 from globaleaks.utils.ratelimit import RateLimit
 from globaleaks.utils.singleton import Singleton
 from globaleaks.utils.sni import SNIMap
+from globaleaks.utils import dpop
 from globaleaks.utils.sock import reserve_tcp_socket
 from globaleaks.utils.tempdict import TempDict
 from globaleaks.utils.templating import Templating
@@ -55,7 +55,7 @@ silenced_exceptions = (
 )
 
 
-class TenantState(object):
+class TenantState:
     def __init__(self):
         self.cache = ObjectDict()
 
@@ -102,19 +102,26 @@ class StateClass(ObjectDict, metaclass=Singleton):
         # operation never evicts a live token.
         self.tokens = TokenList(60, 100000)
 
-        # Per-user serialization of CPU-heavy downloads: report exports and
-        # PGP-wrapped attachment downloads. Rather than rejecting concurrent
-        # requests, a per-user lock makes a recipient's heavy downloads run one
-        # at a time, queueing the rest. Locks are created on demand and dropped
-        # once idle to keep the mapping bounded. See BaseHandler.serialize_download.
+        # Per-user serialization of the exports of the reports, that are CPU-heavy
+        # downloads. Rather than rejecting concurrent requests, a per-user lock
+        # makes the exports of a recipient run one at a time, queueing the rest.
+        # Locks are created on demand and dropped once idle to keep the mapping
+        # bounded. See BaseHandler.serialize_download.
         self.download_locks = {}
         self.TempKeys = TempDict(3600 * 72)
         self.TwoFactorTokens = TempDict(120)
         self.TwoFactorTokensLock = threading.Lock()
         self.TempUploadFiles = TempDict(3600)
+        # Single-use store for DPoP proof identifiers (jti) used to detect proof
+        # replay. The TTL must exceed the proof acceptance window so that a proof
+        # cannot be replayed while it is still considered fresh.
+        self.dpop_jti = TempDict(dpop.PROOF_MAX_AGE + dpop.PROOF_MAX_FUTURE, 1000000)
         self.RateLimit = RateLimit(10000)
 
         self.shutdown = False
+
+        # The exit code of the process, set by a failed startup
+        self.exit_code = 0
 
     def init_environment(self):
         os.umask(0o77)
@@ -249,30 +256,20 @@ class StateClass(ObjectDict, metaclass=Singleton):
                         self.tenants[tid].cache.name + ' - ' + subject,
                         body,
                         self.tenants[1].cache.anonymize_outgoing_connections,
-                        self.settings.socks_socket)
+                        self.settings.socks_socket,
+                        self.tenants[tid].cache.hostname or self.tenants[1].cache.hostname)
 
     def schedule_support_email(self, tid, text):
         subject = "Support request"
         delivery_list = set.union(set(self.tenants[1].cache.notification.admin_list),
                                   set(self.tenants[tid].cache.notification.admin_list))
 
-        for mail_address, pgp_key_public in delivery_list:
-            body = text
-
-            # Opportunisticly encrypt the mail body.
-            # NOTE that mails will go out unencrypted if one address in
-            #      the list does not have a public key set.
-            if pgp_key_public:
-                try:
-                    body = PGPContext(pgp_key_public).encrypt_message(body)
-                except Exception:
-                    continue
-
+        for mail_address in delivery_list:
             # avoid waiting for the notification to send and instead rely on threads to handle it
-            tw(db_schedule_email, tid, mail_address, subject, body)
+            tw(db_schedule_email, tid, mail_address, subject, text)
 
     def schedule_exception_email(self, tid, exception_text, *args):
-        if not hasattr(self.tenants[tid].cache, 'notification'):
+        if tid not in self.tenants or not hasattr(self.tenants[tid].cache, 'notification'):
             log.err("Error: Cannot send mail exception before complete initialization.")
             return
 
@@ -294,23 +291,25 @@ class StateClass(ObjectDict, metaclass=Singleton):
         self.exceptions_email_count += 1
 
         mail_subject = "GlobaLeaks Exception"
-        delivery_list = self.tenants[1].cache.notification.admin_list + \
-                        self.tenants[tid].cache.notification.admin_list
+        delivery_list = []
+
+        # Deliver to the administrators of the root tenant and of the tenant
+        # where the exception occurred, but only where they opted in via
+        # enable_admin_exception_notification. The set avoids a double delivery
+        # when the exception belongs to the root tenant itself (tid == 1).
+        for t in {1, tid}:
+            if self.tenants[t].cache.enable_admin_exception_notification:
+                delivery_list += self.tenants[t].cache.notification.admin_list
 
         if self.tenants[1].cache.enable_developers_exception_notification:
-            delivery_list.append(('exceptions@globaleaks.org', ''))
+            delivery_list.append('exceptions@globaleaks.org')
 
-        for mail_address, pgp_key_public in delivery_list:
+        for mail_address in delivery_list:
             mail_body = "Platform: %s\nHost: %s (%s)\nVersion: %s\n\n%s" % (self.tenants[tid].cache.name,
                                                                             self.tenants[tid].cache.hostname,
                                                                             self.tenants[tid].cache.onionservice,
                                                                             __version__,
                                                                             exception_text)
-
-            # Opportunisticly encrypt the mail body. NOTE that mails will go out
-            # unencrypted if one address in the list does not have a public key set.
-            if pgp_key_public:
-                mail_body = PGPContext(pgp_key_public).encrypt_message(mail_body)
 
             # avoid waiting for the notification to send and instead rely on threads to handle it
             tw(db_schedule_email, 1, mail_address, mail_subject, mail_body)
@@ -331,7 +330,7 @@ class StateClass(ObjectDict, metaclass=Singleton):
         return self.tor_exit_set.update(net_agent)
 
     def totp_verify(self, secret, token):
-        class UsedToken(object):
+        class UsedToken:
             def __init__(self, token):
                self.token = token
 
@@ -361,7 +360,7 @@ def mail_exception_handler(etype, value, tback):
     not in production release.
     """
     if isinstance(value, silenced_exceptions) or \
-        (etype == AssertionError and value.message == "Request closed"):
+        (etype is AssertionError and str(value) == "Request closed"):
         # we need to bypass email notification for some exception that:
         # 1) raise frequently or lie in a twisted bug;
         # 2) lack of useful stacktraces;

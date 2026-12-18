@@ -1,18 +1,22 @@
+import contextlib
 import os
 from nacl.encoding import Base64Encoder
-from twisted.internet.defer import inlineCallbacks, returnValue
+from nacl.exceptions import CryptoError
+from twisted.internet.defer import inlineCallbacks
 
 from globaleaks import models
 from globaleaks.db.appdata import load_appdata
+from globaleaks.handlers.admin.https import db_check_https_disabled
 from globaleaks.handlers.admin.node import db_admin_serialize_node
 from globaleaks.handlers.admin.notification import db_get_notification
 from globaleaks.handlers.operation import OperationHandler
 from globaleaks.handlers.user.reset_password import db_generate_password_reset_token
 from globaleaks.handlers.user import get_user
-from globaleaks.handlers.user.operation import disable_2fa
+from globaleaks.handlers.user.operation import decode_password_key, disable_2fa
 from globaleaks.models import Config, InternalTip, User
-from globaleaks.models.config import db_set_config_variable, ConfigFactory, ConfigL10NFactory
-from globaleaks.orm import db_del, db_get, db_log, transact, tw
+from globaleaks.models.config import db_get_protected_users, db_set_config_variable, ConfigFactory, ConfigL10NFactory
+from globaleaks.orm import allow_key_change, db_del, db_get, db_log, db_write_lock, transact, tw
+from globaleaks.rekeying import db_pq_escrow_key
 from globaleaks.rest import errors
 from globaleaks.sessions import Sessions
 from globaleaks.state import State
@@ -25,6 +29,11 @@ from globaleaks.utils.utility import datetime_now
 
 @transact
 def enable_encryption(session, tid, user_id):
+    # As served to the administrator (see db_admin_serialize_node): on a
+    # secondary tenant the encryption is possible only with the one of the root tenant
+    if tid != 1 and not ConfigFactory(session, 1).get_val('encryption'):
+        raise errors.ForbiddenOperation
+
     ConfigFactory(session, tid).set_val('encryption', True)
     db_log(session, tid=tid, type='enable_encryption', user_id=user_id)
 
@@ -34,19 +43,13 @@ def check_hostname(session, tid, hostname):
     """
     Ensure the hostname does not collide across tenants or include an origin that it shouldn't.
 
-    A hostname matching another tenant's hostname or subdomain is rejected,
-    and on secondary tenants the root tenant hostname is a forbidden ending.
+    A hostname matching another tenant's hostname or subdomain is rejected.
 
     :param session: An ORM session
     :param tid: A tenant id
     :param hostname: The hostname to be evaluated
     """
-    forbidden_endings = ['onion', 'localhost']
-
-    if tid != 1:
-        root_hostname = ConfigFactory(session, 1).get_val('hostname')
-        if root_hostname:
-            forbidden_endings.append(root_hostname)
+    forbidden_endings = ('onion', 'localhost')
 
     existing_hostnames = {h.value for h in session.query(Config)
                                                   .filter(Config.tid != tid,
@@ -58,7 +61,7 @@ def check_hostname(session, tid, hostname):
 
     existing_subdomains.discard('')
 
-    if hostname and (hostname.endswith(tuple(forbidden_endings)) or
+    if hostname and (hostname.endswith(forbidden_endings) or
                      hostname in existing_hostnames or
                      hostname.split('.')[0] in existing_subdomains):
         raise errors.InputValidationError('Hostname contains a forbidden origin or is already reserved')
@@ -99,49 +102,120 @@ def db_get_session_escrow_key(session, user_session):
                       (models.User.id == user_session.user_id,
                        models.User.tid == user_session.user_tid))
 
-    return GCE.asymmetric_decrypt(user_session.cc, Base64Encoder.decode(operator.crypto_escrow_prv_key))
+    return GCE.asymmetric_decrypt_b64(user_session.cc, operator.crypto_escrow_prv_key)
+
+
+def db_check_escrow_backup(user, user_cc):
+    """
+    Verify the key of a user read from an escrow backup against the public key of the user
+    """
+    if not GCE.check_public_key(user_cc, user.crypto_pub_key):
+        raise ValueError("The escrow backup does not match the key of the user")
+
+
+def db_get_tenants_with_escrow(session):
+    """
+    Return the secondary tenants having the escrow enabled
+    """
+    return [tid for tid, in session.query(models.Tenant.id).filter(models.Tenant.id != 1)
+            if ConfigFactory(session, tid).get_val('crypto_escrow_pub_key')]
+
+
+def db_check_escrow_key_kept(session, tid, user_session, user):
+    """
+    Refuse to an operator of another tenant the revocation of the copy of the
+    escrow key of the last of its holders, unless the escrow key of the root
+    tenant holds it: the escrow key would be held by nobody
+
+    :param user: The holder whose copy is revoked or deleted
+    """
+    if user_session.user_tid == tid or not user.crypto_escrow_prv_key:
+        return
+
+    if ConfigFactory(session, tid).get_val('crypto_escrow_prv_key'):
+        return
+
+    if not session.query(models.User).filter(models.User.tid == tid,
+                                             models.User.id != user.id,
+                                             models.User.crypto_escrow_prv_key != '').count():
+        raise errors.ForbiddenOperation
 
 
 @transact
 def toggle_escrow(session, tid, user_session):
+    # Serialized with the logins, that may upgrade the key of the operator
+    db_write_lock(session)
+
     root_config = ConfigFactory(session, 1)
 
     config = ConfigFactory(session, tid)
     escrow = config.get_val('crypto_escrow_pub_key') != ''
 
     if not escrow:
-        crypto_escrow_prv_key, crypto_escrow_pub_key = GCE.generate_keypair()
+        crypto_escrow_prv_key, crypto_escrow_pub_key = GCE.generate_keypair(pq=db_pq_escrow_key(session, tid))
         user = db_get(session, models.User, models.User.id == user_session.user_id)
+
+        # The escrow key of a secondary tenant is held also by the escrow key
+        # of the root tenant: enabled without it, the escrow key would be held
+        # only by the users of the tenant, and by none when enabled by an
+        # operator of another tenant
+        if tid != 1 and not root_config.get_val('crypto_escrow_pub_key'):
+            raise errors.ForbiddenOperation
+
+        # The escrow backup is written with the key of the session, that may
+        # precede an upgrade of the key of the user (e.g. performed by another
+        # session of the user)
+        if not GCE.check_public_key(user_session.cc, user.crypto_pub_key):
+            raise errors.ForbiddenOperation
 
         config.set_val('crypto_escrow_pub_key', crypto_escrow_pub_key)
 
         if user.tid == tid:
-            user.crypto_escrow_prv_key = Base64Encoder.encode(GCE.asymmetric_encrypt(user.crypto_pub_key, crypto_escrow_prv_key))
+            user.crypto_escrow_prv_key = GCE.asymmetric_encrypt_b64(user.crypto_pub_key, crypto_escrow_prv_key)
             user_session.ek = True
 
-        crypto_escrow_bkp_key = Base64Encoder.encode(GCE.asymmetric_encrypt(crypto_escrow_pub_key, user_session.cc))
+        crypto_escrow_bkp_key = GCE.asymmetric_encrypt_b64(crypto_escrow_pub_key, user_session.cc)
 
         if tid == 1:
             user.crypto_escrow_bkp1_key = crypto_escrow_bkp_key
             session.query(models.User).filter(models.User.id != user_session.user_id).update({'password_change_needed': True}, synchronize_session=False)
         else:
-            user.crypto_escrow_bkp2_key = crypto_escrow_bkp_key
-            root_config_escrow = root_config.get_val('crypto_escrow_pub_key')
-            if root_config_escrow:
-                config.set_val('crypto_escrow_prv_key', Base64Encoder.encode(GCE.asymmetric_encrypt(root_config_escrow, crypto_escrow_prv_key)))
+            # Only for the users of the tenant: the key of an operator of the
+            # root tenant would be given to the holders of this escrow key
+            if user.tid == tid:
+                user.crypto_escrow_bkp2_key = crypto_escrow_bkp_key
+
+            config.set_val('crypto_escrow_prv_key', GCE.asymmetric_encrypt_b64(root_config.get_val('crypto_escrow_pub_key'), crypto_escrow_prv_key))
 
             session.query(models.User).filter(models.User.tid == tid, models.User.id != user_session.user_id).update({'password_change_needed': True}, synchronize_session=False)
 
     else:
+        # Only an operator holding the escrow key (see rekeying.db_has_escrow_key) may disable it
+        if not user_session.ek:
+            raise errors.ForbiddenOperation
+
+        # Only protected users may dismantle key escrow. When protected users
+        # exist, a non-protected operator must not be able to disable escrow
+        # and thus invalidate the privileged key recovery capability.
+        protected_users = db_get_protected_users(session, tid)
+        if protected_users and user_session.user_id not in protected_users:
+            raise errors.ForbiddenOperation
+
         if tid == 1:
+            # The escrow key of the root tenant holds the escrow keys of the
+            # other tenants: it is disabled only after theirs
+            if db_get_tenants_with_escrow(session):
+                raise errors.ForbiddenOperation
+
             session.query(models.User).update({'crypto_escrow_bkp1_key': ''}, synchronize_session=False)
         else:
             session.query(models.User).filter(models.User.tid == tid).update({'crypto_escrow_bkp2_key': ''}, synchronize_session=False)
 
         session.query(models.User).filter(models.User.tid == tid).update({'crypto_escrow_prv_key': ''}, synchronize_session=False)
 
-        config.set_val('crypto_escrow_pub_key', '')
-        config.set_val('crypto_escrow_prv_key', '')
+        with allow_key_change(session):
+            config.set_val('crypto_escrow_pub_key', '')
+            config.set_val('crypto_escrow_prv_key', '')
 
     db_log(session, tid=tid, type='toggle_escrow', user_id=user_session.user_id)
 
@@ -156,6 +230,8 @@ def toggle_user_escrow(session, tid, user_session, user_id):
     :param user_session: The current user session
     :param user_id: The user for which togling the key escrow access
     """
+    db_write_lock(session)
+
     if user_session.user_id == user_id or not user_session.ek:
         raise errors.InputValidationError('Auto revokation of keys prevented for security reasons')
 
@@ -167,10 +243,28 @@ def toggle_user_escrow(session, tid, user_session, user_id):
         crypto_escrow_prv_key = db_get_session_escrow_key(session, user_session)
 
         if user_session.user_tid == 1 and tid != 1:
-            crypto_escrow_prv_key = GCE.asymmetric_decrypt(crypto_escrow_prv_key, Base64Encoder.decode(ConfigFactory(session, tid).get_val('crypto_escrow_prv_key')))
+            # The escrow key of the tenant is not held by the root tenant
+            # (e.g. enabled by its own operators before the one of the root)
+            tenant_escrow_prv_key = ConfigFactory(session, tid).get_val('crypto_escrow_prv_key')
+            if not tenant_escrow_prv_key:
+                raise errors.ForbiddenOperation
 
-        user.crypto_escrow_prv_key = Base64Encoder.encode(GCE.asymmetric_encrypt(user.crypto_pub_key, crypto_escrow_prv_key))
+            crypto_escrow_prv_key = GCE.asymmetric_decrypt_b64(crypto_escrow_prv_key, tenant_escrow_prv_key)
+
+        if not GCE.check_public_key(crypto_escrow_prv_key, ConfigFactory(session, tid).get_val('crypto_escrow_pub_key')):
+            raise ValueError("The escrow key does not match its public key")
+
+        user.crypto_escrow_prv_key = GCE.asymmetric_encrypt_b64(user.crypto_pub_key, crypto_escrow_prv_key)
     else:
+        # Only protected users may revoke key escrow access. When protected
+        # users exist, a non-protected operator must not be able to revoke
+        # escrow keys and thus invalidate the privileged key recovery capability.
+        protected_users = db_get_protected_users(session, tid)
+        if protected_users and user_session.user_id not in protected_users:
+            raise errors.ForbiddenOperation
+
+        db_check_escrow_key_kept(session, tid, user_session, user)
+
         user.crypto_escrow_prv_key = ''
 
     db_log(session, tid=tid, type='toggle_user_escrow', user_id=user_session.user_id, object_id=user_id)
@@ -223,24 +317,46 @@ def reset_templates(session, tid, user_id):
     db_log(session, tid=tid, type='reset_templates', user_id=user_id)
 
 
-def db_set_user_password(session, tid, user_session, user_id, key):
-    user = db_get_user(session, tid, user_id)
+def db_get_user_escrow_cc(session, user_session, user):
+    """
+    Return the key of the user recovered with the escrow key of the operator
 
-    # if encryption is enabled accept password changes only if the admin has access to escrow keys
-    if user.crypto_pub_key and not user_session.ek:
-        return
-
-    key = Base64Encoder.decode(key.encode())
-
-    if user.crypto_pub_key and user_session.ek:
+    Refused, instead of failing, where the key cannot be recovered: e.g. no
+    escrow backup yet, written at the next login of the user, or a session
+    opened before the key of the operator was upgraded
+    """
+    try:
         crypto_escrow_prv_key = db_get_session_escrow_key(session, user_session)
 
         if user_session.user_tid == 1:
-            user_cc = GCE.asymmetric_decrypt(crypto_escrow_prv_key, Base64Encoder.decode(user.crypto_escrow_bkp1_key))
+            user_cc = GCE.asymmetric_decrypt_b64(crypto_escrow_prv_key, user.crypto_escrow_bkp1_key)
         else:
-            user_cc = GCE.asymmetric_decrypt(crypto_escrow_prv_key, Base64Encoder.decode(user.crypto_escrow_bkp2_key))
+            user_cc = GCE.asymmetric_decrypt_b64(crypto_escrow_prv_key, user.crypto_escrow_bkp2_key)
 
-        user.crypto_prv_key = Base64Encoder.encode(GCE.symmetric_encrypt(key, user_cc))
+        db_check_escrow_backup(user, user_cc)
+    except (CryptoError, ValueError):
+        raise errors.ForbiddenOperation
+
+    return user_cc
+
+
+def db_set_user_password(session, tid, user_session, user_id, key):
+    user = db_get_user(session, tid, user_id)
+
+    if user.id in db_get_protected_users(session, tid):
+        # Prevent password reset of protected users
+        raise errors.ForbiddenOperation
+
+    # The user may have a key also with the encryption disabled: changed without recovering it, the key would be lost
+    if user.crypto_pub_key and not user_session.ek:
+        raise errors.ForbiddenOperation
+
+    key = decode_password_key(key)
+
+    if user.crypto_pub_key and user_session.ek:
+        user_cc = db_get_user_escrow_cc(session, user_session, user)
+
+        user.crypto_prv_key = GCE.symmetric_encrypt_b64(key, user_cc)
 
     user.hash = sha256(key)
     user.password_change_date = datetime_now()
@@ -256,28 +372,36 @@ def db_set_user_password(session, tid, user_session, user_id, key):
 
 @transact
 def set_user_password(session, tid, user_session, user_id, password):
+  db_write_lock(session)
+
   return db_set_user_password(session, tid, user_session, user_id, password)
 
 
-def set_tmp_key(session, user_session, user, token, user_cc=''):
+def derive_tmp_key(token, salt):
+    """
+    Derive from a password reset token the key encrypting the private key
+    stored with it: the derivation takes seconds
+    """
+    return Base64Encoder.decode(GCE.derive_key(token, salt).encode())
+
+
+def set_tmp_key(session, user_session, user, token, user_cc='', key=None):
+    """
+    :param key: The key derived from the token (see derive_tmp_key), derived if not provided
+    """
     if not user_cc:
-        crypto_escrow_prv_key = db_get_session_escrow_key(session, user_session)
+        user_cc = db_get_user_escrow_cc(session, user_session, user)
 
-        if user_session.user_tid == 1:
-            user_cc = GCE.asymmetric_decrypt(crypto_escrow_prv_key, Base64Encoder.decode(user.crypto_escrow_bkp1_key))
-        else:
-            user_cc = GCE.asymmetric_decrypt(crypto_escrow_prv_key, Base64Encoder.decode(user.crypto_escrow_bkp2_key))
+    if key is None:
+        key = derive_tmp_key(token, user.salt)
 
-    key = Base64Encoder.decode(GCE.derive_key(token, user.salt).encode())
-    key = Base64Encoder.encode(GCE.symmetric_encrypt(key, user_cc))
+    key = GCE.symmetric_encrypt_b64(key, user_cc).encode()
 
-    try:
+    with contextlib.suppress(OSError):
         filepath = os.path.abspath(os.path.join(State.settings.ramdisk_path, sha256(token).decode()))
         with open(filepath, "ab") as f:
             f.write(b":")
             f.write(key)
-    except Exception:
-        pass
 
 
 def db_admin_generate_password_reset_token(session, tid, user_session, user_id, user_cc=''):
@@ -285,8 +409,14 @@ def db_admin_generate_password_reset_token(session, tid, user_session, user_id, 
     if user is None:
         return
 
+    if user.id in db_get_protected_users(session, tid):
+        # Prevent sending password reset links via mail to protected users
+        raise errors.ForbiddenOperation
+
     token = db_generate_password_reset_token(session, user)
 
+    # Without the escrow key no temporary key is set: the user resets the
+    # password with the recovery key
     if user.crypto_pub_key and (user_cc or user_session.ek):
         set_tmp_key(session, user_session, user, token, user_cc)
 
@@ -311,7 +441,17 @@ class AdminOperationHandler(OperationHandler):
         'toggle_escrow',
         'toggle_user_escrow',
         'enable_user_permission_file_upload',
-        'reset_submissions'
+        'reset_submissions',
+        'set_user_password'
+    ]
+
+    keep_cache = [
+        'disable_user_permission_file_upload',
+        'enable_user_permission_file_upload',
+        'send_password_reset_email',
+        'set_user_password',
+        'test_mail',
+        'toggle_user_escrow'
     ]
 
     def enable_encryption(self, req_args, *args, **kwargs):
@@ -332,20 +472,29 @@ class AdminOperationHandler(OperationHandler):
                                  req_args['user_id'],
                                  req_args['password'])
 
+    @inlineCallbacks
     def send_password_reset_email(self, req_args, *args, **kwargs):
         if self.session.user_id == req_args['value']:
             raise errors.ForbiddenOperation
 
-        return send_password_reset_token(self.request.tid,
-                                         self.session,
-                                         req_args['value'])
+        # Require step-up confirmation only when an administrator operates
+        # directly on a tenant (including the root one). A root tenant
+        # administrator operating on another tenant via a management session
+        # already authenticated fully on the root tenant before switching and
+        # is therefore exempted.
+        if not self.session.properties.get('management_session', False):
+            yield self.check_confirmation()
+
+        yield send_password_reset_token(self.request.tid,
+                                        self.session,
+                                        req_args['value'])
 
     @inlineCallbacks
     def reset_onion_private_key(self, req_args, *args, **kargs):
         self.check_root_or_management_session()
 
         if self.state.tor:
-            self.state.tor.unload_onion_service(self.request.tid)
+            yield self.state.tor.unload_onion_service(self.request.tid)
 
         hostname, key = generate_onion_service_v3()
         yield set_onion_service_info(self.request.tid, hostname, key)
@@ -355,17 +504,22 @@ class AdminOperationHandler(OperationHandler):
 
         yield tw(db_log, tid=self.request.tid, type='reset_onion_key', user_id=self.session.user_id)
 
-        returnValue({
+        return {
             'onionservice': hostname
-        })
+        }
 
     def reset_submissions(self, req_args, *args, **kwargs):
+        self.check_root_or_management_session()
         return reset_submissions(self.request.tid, self.session.user_id)
 
     @inlineCallbacks
     def set_hostname(self, req_args, *args, **kwargs):
         self.check_root_or_management_session()
 
+        # The certificate in use is the one of the hostname: changed with the
+        # HTTPS enabled, the site would be served with the certificate of
+        # another name, or with none at the next start (see db_check_https_disabled)
+        yield tw(db_check_https_disabled, self.request.tid)
         yield check_hostname(self.request.tid, req_args['value'])
         yield tw(db_set_config_variable, self.request.tid, 'hostname', req_args['value'])
         self.state.tenants[self.request.tid].cache.hostname = req_args['value']
