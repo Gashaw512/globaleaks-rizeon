@@ -116,7 +116,14 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     }
   ];
 
-  ngOnDestroy(): void {\n    if (this.pendingTimer) {\n      clearTimeout(this.pendingTimer);\n      this.pendingTimer = null;\n    }\n  }\n\n  ngAfterViewChecked(): void {
+  ngOnDestroy(): void {
+    if (this.pendingTimer) {
+      clearTimeout(this.pendingTimer);
+      this.pendingTimer = null;
+    }
+  }
+
+  ngAfterViewChecked(): void {
     if (this.shouldScrollToLatest && this.messageThread) {
       const element = this.messageThread.nativeElement;
       element.scrollTop = element.scrollHeight;
@@ -202,7 +209,8 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     if (!entry) return "I can help with general guidance about this reporting channel. What would you like to know?";
     if (intent === "greeting") return entry.answer;
     if (intent === "empathy") return entry.answer;
-    if (intent === "offtopic") return entry.answer;\n    if (intent === "reporting" && /(complaint|complain|wrongdoing|misconduct|concern|speak up|report)/.test(question)) return entry.answer;
+    if (intent === "offtopic") return entry.answer;
+    if (intent === "reporting" && /(complaint|complain|wrongdoing|misconduct|concern|speak up|report)/.test(question)) return entry.answer;
 
     if (intent === "reporting" && /(anonymous|identity|confidential|private)/.test(question)) {
       return this.knowledge.find(item => item.intent === "anonymous")?.answer ?? entry.answer;
