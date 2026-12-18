@@ -1,128 +1,42 @@
-<!-- <footer id="FooterBox" 
-        style="background-color: #222222; color: #E0E0E0;" 
-        class="py-3 mt-auto border-top border-secondary small">
-  
+<footer id="FooterBox" class="footer-bank">
   @if (node) {
-    <div class="container-fluid px-3 d-flex flex-column flex-md-row align-items-center justify-content-between gap-2">
-      
-      @if (node.footer_whistleblowing_policy || node.footer_privacy_policy) {
-        <div id="Policies" class="d-flex align-items-center gap-2">
-          
-          @if (node.footer_whistleblowing_policy) {
-            <a [href]="node.footer_whistleblowing_policy" 
-               target="_blank" 
-               rel="noopener" 
-               style="color: #E0E0E0; transition: color 0.2s;"
-               onmouseover="this.style.color='#F58220'"
-               onmouseout="this.style.color='#E0E0E0'"
-               class="text-decoration-none fw-medium">
-              <i class="fas fa-file-shield me-1" style="color: #F58220;"></i>{{ 'Whistleblowing Policy' | translate }}
-            </a>
-          }
-
-          @if (node.footer_whistleblowing_policy && node.footer_privacy_policy) {
-            <span class="mx-1" style="color: #F58220; opacity: 0.6;">•</span>
-          }
-
-          @if (node.footer_privacy_policy) {
-            <a [href]="node.footer_privacy_policy" 
-               target="_blank" 
-               rel="noopener" 
-               style="color: #E0E0E0; transition: color 0.2s;"
-               onmouseover="this.style.color='#F58220'"
-               onmouseout="this.style.color='#E0E0E0'"
-               class="text-decoration-none fw-medium">
-              <i class="fas fa-user-lock me-1" style="color: #F58220;"></i>{{ 'Privacy Policy' | translate }}
-            </a>
-          }
-
+    <div class="footer-container">
+      <div class="footer-brand">
+        <div class="footer-title">
+          <i class="fas fa-building-shield" aria-hidden="true"></i>
+          {{ 'Wegagen Fraud Report Platform' | translate }}
         </div>
+        <div class="footer-subtitle">
+          {{ 'Confidential Reporting Channel' | translate }}
+        </div>
+      </div>
+
+      @if (node.footer_whistleblowing_policy || node.footer_privacy_policy) {
+        <nav class="footer-links" aria-label="Reporting policies">
+          @if (node.footer_whistleblowing_policy) {
+            <a [href]="node.footer_whistleblowing_policy" target="_blank" rel="noopener noreferrer">
+              <i class="fas fa-file-shield" aria-hidden="true"></i>
+              {{ 'Whistleblowing Policy' | translate }}
+            </a>
+          }
+          @if (node.footer_privacy_policy) {
+            <a [href]="node.footer_privacy_policy" target="_blank" rel="noopener noreferrer">
+              <i class="fas fa-user-shield" aria-hidden="true"></i>
+              {{ 'Privacy Policy' | translate }}
+            </a>
+          }
+        </nav>
       }
 
       @if (node.footer) {
-        <div id="CustomFooter" class="text-center font-monospace opacity-75">
-          <markdown [data]="node.footer | stripHtml" style="color: #B0B0B0;" class="m-0"></markdown>
+        <div id="CustomFooter" class="footer-custom">
+          <markdown [data]="node.footer | stripHtml" class="m-0"></markdown>
         </div>
       }
+    </div>
 
-      <div id="AttributionClause" class="text-end fw-medium" style="letter-spacing: 0.3px; color: #E0E0E0;">
-        <i class="fas fa-building-shield me-1" style="color: #F58220;"></i> Wegagen Fraud Report Platform
-      </div>
-
+    <div class="footer-bottom">
+      © {{ currentYear }} {{ 'Wegagen Bank S.C. All Rights Reserved.' | translate }}
     </div>
   }
-</footer> -->
-
-
-
-<footer id="FooterBox" class="footer-bank">
-
-@if (node) {
-
-<div class="footer-container">
-
-  <div class="footer-brand">
-
-    <div class="footer-title">
-      <i class="fas fa-building-shield"></i>
-      {{ 'Wegagen Fraud Report Platform' | translate }}
-    </div>
-
-    <div class="footer-subtitle">
-      {{ 'Confidential Reporting Channel' | translate }}
-    </div>
-
-  </div>
-
-
-  @if (node.footer_whistleblowing_policy || node.footer_privacy_policy) {
-
-  <div class="footer-links">
-
-    @if (node.footer_whistleblowing_policy) {
-    <a [href]="node.footer_whistleblowing_policy"
-       target="_blank"
-       rel="noopener">
-      <i class="fas fa-file-shield"></i>
-      {{ 'Whistleblowing Policy' | translate }}
-    </a>
-    }
-
-    @if (node.footer_privacy_policy) {
-    <a [href]="node.footer_privacy_policy"
-       target="_blank"
-       rel="noopener">
-      <i class="fas fa-user-shield"></i>
-      {{ 'Privacy Policy' | translate }}
-    </a>
-    }
-
-  </div>
-
-  }
-
-
-  <div class="footer-trust">
-
-    <span>
-      <i class="fas fa-lock"></i>
-      {{ 'Protected' | translate }}
-    </span>
-
-    <span>
-      <i class="fas fa-user-secret"></i>
-      {{ 'Confidential' | translate }}
-    </span>
-
-  </div>
-
-</div>
-
-
-<div class="footer-bottom">
-  © 2026 {{ 'Wegagen Bank S.C. All Rights Reserved.' | translate }}
-</div>
-
-}
-
 </footer>
