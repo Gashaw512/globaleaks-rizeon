@@ -1,7 +1,7 @@
 <main id="HomePageBox" class="report-landing" aria-labelledby="report-landing-title">
   <section class="report-welcome">
-    <h1 id="report-landing-title">{{ 'Have a concern?' | translate }}</h1>
-    <p class="report-intro">{{ 'Tell us what happened. You can report it here.' | translate }}</p>
+    <h1 id="report-landing-title">{{ 'Speak up. We will listen.' | translate }}</h1>
+    <p class="report-intro">{{ 'Share a concern through this confidential reporting channel.' | translate }}</p>
 
     <div id="WhistleblowerBox" class="report-action">
       @if (appDataService.public.node.disable_submissions) {
@@ -25,4 +25,5 @@
       }
     </div>
   </section>
+  <src-help-chat></src-help-chat>
 </main>
