@@ -10,12 +10,13 @@ import {ReceiptComponent} from "@app/shared/partials/receipt/receipt.component";
 import {TranslateModule} from "@ngx-translate/core";
 import {TranslatorPipe} from "@app/shared/pipes/translate";
 import {StripHtmlPipe} from "@app/shared/pipes/strip-html.pipe";
+import {HelpChatComponent} from "@app/shared/partials/help-chat/help-chat.component";
 
 @Component({
     selector: "src-homepage",
     templateUrl: "./homepage.component.html",
     standalone: true,
-    imports: [MarkdownComponent, ReceiptComponent, TranslateModule, TranslatorPipe, StripHtmlPipe]
+    imports: [MarkdownComponent, ReceiptComponent, TranslateModule, TranslatorPipe, StripHtmlPipe, HelpChatComponent]
 })
 export class HomepageComponent  implements OnInit {
   protected appConfigService = inject(AppConfigService);
