@@ -1,120 +1,36 @@
-<!-- @if (!appDataService.connection.tor) {
-  <div>
-    <div id="PrivacyBadge">
-      @if (!appDataService.public.node.enable_custom_privacy_badge) {
-        <div>
-          <div id="PrivacyBadgeTextBox">
-            <span class="badge badge-warning-custom text-bg-warning">
-              <i class="fas fa-circle-exclamation"></i>
-              <span>{{'Warning'|translate}}</span>
-            </span>
-            <div>
-              <div id="PrivacyBadgeText">{{'You are strongly advised to visit this site using the app called Tor Browser, that protects your identity.'|translate}}</div>
-            </div>
-            <div>
-              <a class="btn btn-sm btn-secondary" href="https://www.torproject.org/download/" target="_blank">
-                <i class="fas fa-download"></i><span>{{'Download the Tor Browser'|translate}}</span>
-              </a>
-            </div>
-            @if (appDataService.public.node.onionservice) {
-              <div>
-                <span>
-                  {{'Then, copy and paste the following address into the Tor Browser:'|translate}}
-                </span>
-                <span (click)="utilsService.copyToClipboard(appDataService.public.node.onionservice); utilsService.stopPropagation($event)" class="onion-address" ngbTooltip="{{'Copy to clipboard' | translate}}">{{appDataService.public.node.onionservice}}</span>
-              </div>
-            }
-          </div>
-        </div>
-      }
-      <div class="d-none"></div>
-      @if (appDataService.public.node.enable_custom_privacy_badge) {
-        <div>
-          <div id="PrivacyBoxTextBox">
-            <markdown id="PrivacyBadgeCustomText" [data]="markdown | stripHtml" class="variable-binding"></markdown>
-          </div>
-        </div>
-
-        <div class="d-none"></div>
-      }
-    </div>
-  </div>
-} -->
-
 @if (!appDataService.connection.tor) {
-
-<div id="PrivacyBadge" class="privacy-banner">
-
-
-  <div class="privacy-glow"></div>
-
-
-  <div class="privacy-inner">
-
-
-    <!-- Security Logo -->
-    <div class="privacy-icon-wrapper">
-
-      <div class="privacy-icon">
-
+  <section id="PrivacyBadge" class="privacy-banner" aria-labelledby="privacy-banner-title">
+    <div class="privacy-inner">
+      <div class="privacy-icon" aria-hidden="true">
         <i class="fas fa-shield-halved"></i>
-
       </div>
 
+      <div class="privacy-content">
+        <h2 class="privacy-title" id="privacy-banner-title">
+          {{ 'Report With Confidence' | translate }}
+        </h2>
+        <p class="privacy-message">
+          {{ 'A trusted channel to report concerns safely, confidentially, and responsibly.' | translate }}
+        </p>
+
+        <div class="privacy-guidance">
+          <p>{{ 'You are strongly advised to visit this site using the app called Tor Browser, that protects your identity.' | translate }}</p>
+          <a class="privacy-tor-link" href="https://www.torproject.org/download/" target="_blank" rel="noopener noreferrer">
+            <i class="fas fa-download" aria-hidden="true"></i>
+            {{ 'Download the Tor Browser' | translate }}
+          </a>
+          @if (appDataService.public?.node?.onionservice) {
+            <div class="privacy-onion">
+              <span>{{ 'Then, copy and paste the following address into the Tor Browser:' | translate }}</span>
+              <button type="button"
+                class="onion-address"
+                (click)="utilsService.copyToClipboard(appDataService.public.node.onionservice); utilsService.stopPropagation($event)">
+                {{ appDataService.public.node.onionservice }}
+              </button>
+            </div>
+          }
+        </div>
+      </div>
     </div>
-
-
-
-    <!-- Content -->
-
-    <div class="privacy-content">
-
-
-      <div class="privacy-title">
-
-        {{ 'Report With Confidence' | translate }}
-
-      </div>
-
-
-
-      <div class="privacy-message">
-
-        {{ 'A trusted channel to report concerns safely, confidentially, and responsibly.' | translate }}
-
-      </div>
-
-
-
-      <div class="privacy-points">
-
-
-        <span>
-          <i class="fas fa-lock"></i>
-          {{ 'Protected' | translate }}
-        </span>
-
-
-        <span>
-          <i class="fas fa-user-secret"></i>
-          {{ 'Confidential' | translate }}
-        </span>
-
-
-        <span>
-          <i class="fas fa-scale-balanced"></i>
-          {{ 'Integrity First' | translate }}
-        </span>
-
-
-      </div>
-
-
-    </div>
-
-
-  </div>
-
-</div>
-
+  </section>
 }
