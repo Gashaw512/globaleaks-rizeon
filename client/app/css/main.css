@@ -2963,3 +2963,26 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
 .privacy-note > i { margin-top: .2rem; color: #56717D; }
 .privacy-note p { margin: 0; line-height: 1.5; }
 @media (max-width: 700px) { .report-expectations { grid-template-columns: 1fr; gap: .65rem; } .report-expectation { padding: .85rem; } .report-action { margin: 1.25rem 0 1.5rem; } .report-start-button { width: 100%; } }
+
+/* RizeON: compact, uncluttered landing page */
+.report-landing { min-height: 0; max-width: 720px; padding: clamp(1.25rem, 5vh, 3.25rem) 1rem; display: flex; align-items: center; justify-content: center; }
+.report-welcome { width: 100%; max-width: 620px; text-align: center; }
+.report-welcome h1 { margin: 0 0 .65rem; font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.15; }
+.report-intro { margin: 0 auto 1.25rem; max-width: 34rem; font-size: 1rem; line-height: 1.5; color: #536873; }
+.report-action { margin: 1.1rem 0 0; }
+.report-start-button { min-width: 13rem; min-height: 3rem; padding: .75rem 1.25rem; }
+.report-custom-question { margin: 0 0 .8rem; font-size: .95rem; }
+.report-status { margin: 0 auto; font-size: .9rem; }
+#PrivacyBadge.privacy-note { display: none; }
+@media (max-width: 576px) {
+  .report-landing { padding: 1rem .9rem; min-height: 0; }
+  .report-welcome h1 { font-size: 1.75rem; }
+  .report-intro { margin-bottom: 1rem; font-size: .95rem; }
+  .report-start-button { width: 100%; min-height: 3rem; }
+  .header-container { padding: .5rem .75rem; gap: .5rem; }
+  .platform-subtitle { display: none; }
+  #FooterBox { padding: .5rem .75rem !important; }
+  .footer-container { padding: .5rem; gap: .35rem; }
+  .footer-subtitle, .footer-links, .footer-custom { display: none; }
+  .footer-bottom { padding: .35rem; font-size: .7rem; }
+}
