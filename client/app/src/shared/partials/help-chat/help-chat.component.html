@@ -1,0 +1,36 @@
+<div class="rizeon-help-chat">
+  @if (isOpen) {
+    <section class="help-chat-panel" role="dialog" aria-label="Reporting help chat">
+      <header class="help-chat-header">
+        <div>
+          <strong>Reporting help</strong>
+          <small>Quick answers · Do not share report details</small>
+        </div>
+        <button type="button" class="help-chat-close" aria-label="Close help chat" (click)="isOpen = false">×</button>
+      </header>
+
+      <div class="help-chat-messages" aria-live="polite">
+        @for (message of messages; track $index) {
+          <div class="help-chat-message" [class.help-chat-visitor]="message.sender === 'visitor'">
+            {{ message.text }}
+          </div>
+        }
+      </div>
+
+      <div class="help-chat-topics">
+        @for (topic of quickQuestions; track topic) {
+          <button type="button" (click)="ask(topic)">{{ topic }}</button>
+        }
+      </div>
+
+      <form class="help-chat-form" (ngSubmit)="ask(question)">
+        <input name="question" [(ngModel)]="question" aria-label="Ask a general question" placeholder="Ask a general question…" maxlength="240">
+        <button type="submit" [disabled]="!question.trim()">Send</button>
+      </form>
+      <p class="help-chat-privacy">This guide responds on this page. It does not send chat messages to an external AI service.</p>
+    </section>
+  }
+  <button type="button" class="help-chat-launcher" [attr.aria-expanded]="isOpen" (click)="isOpen = !isOpen">
+    <span aria-hidden="true">✦</span> {{ isOpen ? 'Close help' : 'Need help?' }}
+  </button>
+</div>
