@@ -15,6 +15,7 @@ type Message = {
 export class HelpChatComponent {
   isOpen = false;
   draft = "";
+  suggestionsOpen = false;
   messages: Message[] = [
     {
       role: "assistant",
@@ -39,6 +40,7 @@ export class HelpChatComponent {
       {role: "assistant", text: this.replyTo(value)}
     ];
     this.draft = "";
+    this.suggestionsOpen = false;
   }
 
   private replyTo(question: string): string {
