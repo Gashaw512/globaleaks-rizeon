@@ -263,7 +263,22 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     return null;
   }
 
-  private topicLabel(intent: Intent): string {\n    const labels: Partial<Record<Intent, string>> = {\n      reporting: "starting a report",\n      anonymous: "anonymous reporting options",\n      privacy: "privacy and confidentiality",\n      process: "the reporting steps",\n      followup: "what happens after submission",\n      evidence: "attachments and supporting information",\n      technical: "a technical issue",\n      scope: "what concerns can be reported",\n      empathy: "your concerns about reporting"\n    };\n    return labels[intent] ?? "that topic";\n  }\n\n  private isAmbiguousFollowup(question: string): boolean {
+  private topicLabel(intent: Intent): string {
+    const labels: Partial<Record<Intent, string>> = {
+      reporting: "starting a report",
+      anonymous: "anonymous reporting options",
+      privacy: "privacy and confidentiality",
+      process: "the reporting steps",
+      followup: "what happens after submission",
+      evidence: "attachments and supporting information",
+      technical: "a technical issue",
+      scope: "what concerns can be reported",
+      empathy: "your concerns about reporting"
+    };
+    return labels[intent] ?? "that topic";
+  }
+
+  private isAmbiguousFollowup(question: string): boolean {
     return /^(what happens next|what next|and then|what happens|then what|how about that|what now)$/.test(question);
   }
 
