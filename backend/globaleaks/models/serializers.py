@@ -3,7 +3,6 @@ import os
 
 
 from sqlalchemy import func, or_, not_
-from sqlalchemy.orm import aliased
 
 from globaleaks import models
 from globaleaks.models.config import ConfigFactory
@@ -29,6 +28,29 @@ def get_identity_files(data):
                     return ids
 
     return ids
+
+
+def db_get_denied_identity_files(session, itip_id):
+    """
+    Return the fields of the files of the identity of the whistleblower of a
+    report (see get_identity_files), not served while the access to the
+    identity is not authorized
+
+    :param session: An ORM session
+    :param itip_id: The ID of the report
+    :return: The IDs of the fields, ['1'] if the access is authorized
+    """
+    if session.query(models.IdentityAccessRequest) \
+              .filter(models.IdentityAccessRequest.internaltip_id == itip_id,
+                      models.IdentityAccessRequest.reply == 'authorized').count():
+        return ['1']
+
+    schemas = session.query(models.ArchivedSchema.schema) \
+                     .filter(models.ArchivedSchema.hash == models.InternalTipAnswers.questionnaire_hash,
+                             models.InternalTipAnswers.internaltip_id == itip_id) \
+                     .order_by(models.InternalTipAnswers.creation_date.asc())
+
+    return get_identity_files([{'steps': schema} for (schema,) in schemas])
 
 
 def serialize_archived_field_recursively(field, language):
@@ -67,29 +89,16 @@ def serialize_archived_questionnaire_schema(questionnaire_schema, language):
 
 
 def serialize_identityaccessrequest(session, identityaccessrequest):
-    InternalTipAlias = aliased(models.InternalTip)
-    UserAlias = aliased(models.User)
-
-    itip, request_user = session.query(InternalTipAlias, UserAlias) \
-        .join(UserAlias, UserAlias.id == identityaccessrequest.request_user_id) \
-        .filter(InternalTipAlias.id == identityaccessrequest.internaltip_id) \
-        .one()
-
-    reply_user = session.query(models.User) \
-                        .filter(models.User.id == identityaccessrequest.reply_user_id).one_or_none()
-
     return {
         'id': identityaccessrequest.id,
         'internaltip_id': identityaccessrequest.internaltip_id,
         'request_date': identityaccessrequest.request_date,
-        'request_user_name': request_user.name,
+        'request_user_id': identityaccessrequest.request_user_id,
         'request_motivation': identityaccessrequest.request_motivation,
         'reply_date': identityaccessrequest.reply_date,
-        'reply_user_name': reply_user.id if reply_user is not None else '',
+        'reply_user_id': identityaccessrequest.reply_user_id,
         'reply': identityaccessrequest.reply,
-        'reply_motivation': identityaccessrequest.reply_motivation,
-        'submission_progressive': itip.progressive,
-        'submission_date': itip.creation_date
+        'reply_motivation': identityaccessrequest.reply_motivation
     }
 
 
@@ -241,10 +250,6 @@ def serialize_itip(session, internaltip, language):
         ret['data'][itd.key] = itd.value
         ret['data'][itd.key + "_date"] = itd.creation_date
 
-    for redaction in session.query(models.Redaction) \
-                            .filter(models.Redaction.internaltip_id == internaltip.id):
-        ret['redactions'].append(serialize_redaction(session, redaction))
-
     return ret
 
 
@@ -272,12 +277,19 @@ def serialize_rtip(session, itip, rtip, language):
     ret['label'] = itip.label
     ret['enable_notifications'] = rtip.enable_notifications
 
+    # An authorization is definitive: an authorized request prevails over
+    # the ones replied to or issued afterwards
     iar = session.query(models.IdentityAccessRequest) \
                  .filter(models.IdentityAccessRequest.internaltip_id == itip.id) \
-                 .order_by(models.IdentityAccessRequest.request_date.desc()).first()
+                 .order_by((models.IdentityAccessRequest.reply == 'authorized').desc(),
+                           models.IdentityAccessRequest.request_date.desc()).first()
 
     if iar:
         ret['iar'] = serialize_identityaccessrequest(session, iar)
+
+    for redaction in session.query(models.Redaction) \
+                            .filter(models.Redaction.internaltip_id == itip.id):
+        ret['redactions'].append(serialize_redaction(session, redaction))
 
     active_receiver_ids = session.query(models.ReceiverTip.receiver_id) \
         .filter(models.ReceiverTip.internaltip_id == itip.id) \

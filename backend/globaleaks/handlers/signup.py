@@ -1,7 +1,6 @@
 # Handlers implementing platform signup
-from twisted.internet.threads import deferToThread
+from twisted.internet.defer import inlineCallbacks
 from globaleaks import models
-from globaleaks.db import sync_refresh_tenant_cache
 from globaleaks.handlers.admin.node import db_admin_serialize_node
 from globaleaks.handlers.admin.notification import db_get_notification
 from globaleaks.handlers.admin.tenant import db_create as db_create_tenant, db_wizard
@@ -13,6 +12,7 @@ from globaleaks.orm import db_del, transact
 from globaleaks.rest import requests, errors
 from globaleaks.state import State
 from globaleaks.utils.crypto import generateRandomKey, generateRandomPassword, sha256, GCE
+from globaleaks.utils.log import log
 
 
 @transact
@@ -89,6 +89,11 @@ def signup(session, request, language):
         return
 
     for user_desc in db_get_users(session, 1, 'admin'):
+        # Do not generate emails if the user has disabled notifications
+        if not user_desc['notification']:
+            log.debug("Discarding emails for %s due to user's preference.", user_desc['id'])
+            continue
+
         template_vars = {
             'type': 'admin_signup_alert',
             'node': db_admin_serialize_node(session, 1, user_desc['language']),
@@ -109,6 +114,7 @@ def signup_activation(session, token, hostname, language):
     :param token: A activation token
     :param hostname: The choosen hostname
     :param language: A language of the request
+    :return: The id of the tenant activated
     """
     config = ConfigFactory(session, 1)
 
@@ -125,16 +131,15 @@ def signup_activation(session, token, hostname, language):
 
     signup, tenant = ret[0], ret[1]
 
-    tenant.active = True
-
-    signup.activation_token = None
-
     node_name = signup.organization_name or signup.subdomain
 
     node = ConfigFactory(session, tenant.id)
     mode = node.get_val('mode')
     salt = node.get_val('receipt_salt')
 
+    # The keys of the passwords are derived before the first write, that
+    # takes the write lock: each derivation takes seconds, during which no
+    # other transaction could write
     if mode == 'wbpa':
         skip_admin_account_creation = True
         admin_password = admin_key = ''
@@ -147,6 +152,10 @@ def signup_activation(session, token, hostname, language):
     receiver_password = generateRandomPassword(16)
     receiver_salt = GCE.generate_salt(salt + ":" + 'recipient')
     receiver_key = GCE.derive_key(receiver_password, receiver_salt).encode()
+
+    tenant.active = True
+
+    signup.activation_token = None
 
     wizard = {
         'node_language': signup.language,
@@ -179,7 +188,7 @@ def signup_activation(session, token, hostname, language):
 
     State.format_and_send_mail(session, 1, signup.email, template_vars)
 
-    deferToThread(sync_refresh_tenant_cache, tenant)
+    return tenant.id
 
 
 class Signup(BaseHandler):
@@ -207,5 +216,14 @@ class SignupActivation(BaseHandler):
     root_tenant_only = True
     invalidate_cache = True
 
+    @inlineCallbacks
     def post(self, token):
-        return signup_activation(token, self.request.hostname, self.request.language)
+        tid = yield signup_activation(token, self.request.hostname, self.request.language)
+        if not tid:
+            # Nothing has changed: no tenant is refreshed on an invalid token
+            self.invalidate_cache = False
+            return {}
+
+        # The tenant is loaded once the activation is committed, alone: from
+        # inside the transaction the refresh could not see it yet
+        self.invalidate_cache_tid = tid

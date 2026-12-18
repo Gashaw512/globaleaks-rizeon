@@ -7,32 +7,10 @@ from globaleaks.rest import errors, requests
 from globaleaks.state import State
 from globaleaks.transactions import db_get_user
 from globaleaks.utils.crypto import generateRandomKey
-from globaleaks.utils.pgp import PGPContext
 from globaleaks.utils.crypto import sha256
-from globaleaks.utils.utility import datetime_now, datetime_null
+from globaleaks.utils.utility import datetime_now
 
 import globaleaks.handlers.user.validate_email
-
-
-def parse_pgp_options(user, request):
-    """
-    Used for parsing PGP key infos and fill related user configurations.
-
-    :param user: A user model
-    :param request: A request to be parsed
-    """
-    pgp_key_public = request['pgp_key_public']
-    remove_key = request['pgp_key_remove']
-
-    if not remove_key and pgp_key_public:
-        pgpctx = PGPContext(pgp_key_public)
-        user.pgp_key_public = pgp_key_public
-        user.pgp_key_fingerprint = pgpctx.fingerprint
-        user.pgp_key_expiration = pgpctx.expiration
-    else:
-        user.pgp_key_public = ''
-        user.pgp_key_fingerprint = ''
-        user.pgp_key_expiration = datetime_null()
 
 
 def user_serialize_user(session, user, language):
@@ -64,10 +42,6 @@ def user_serialize_user(session, user, language):
         'language': user.language,
         'password_change_needed': user.password_change_needed,
         'password_change_date': user.password_change_date,
-        'pgp_key_fingerprint': user.pgp_key_fingerprint,
-        'pgp_key_public': user.pgp_key_public,
-        'pgp_key_expiration': user.pgp_key_expiration,
-        'pgp_key_remove': False,
         'picture': picture,
         'tid': user.tid,
         'notification': user.notification,
@@ -143,34 +117,32 @@ def db_user_update_user(session, tid, user_session, request):
         user.name = request['name']
         user.public_name = request['public_name'] or request['name']
 
-        # If the email address changes, send a validation email
-        if request['mail_address'] != user.mail_address:
+    # If the email address changes, send a validation email
+    if request['mail_address'] != user.mail_address:
 
-            # Allow up to 3 changes within an hour
-            if State.RateLimit.check(b"email_validations_per_hour_per_user:" + user.id.encode(), 3, 3600) > 0:
-                raise errors.ForbiddenOperation
+        # Allow up to 3 changes within an hour
+        if State.RateLimit.check(b"email_validations_per_hour_per_user:" + user.id.encode(), 3, 3600) > 0:
+            raise errors.ForbiddenOperation
 
-            token = generateRandomKey()
-            user.change_email_address = request['mail_address']
-            user.change_email_date = datetime_now()
-            user.change_email_token = sha256(token).decode()
+        token = generateRandomKey()
+        user.change_email_address = request['mail_address']
+        user.change_email_date = datetime_now()
+        user.change_email_token = sha256(token).decode()
 
-            user_desc = user_serialize_user(session, user, user.language)
+        user_desc = user_serialize_user(session, user, user.language)
 
-            user_desc['mail_address'] = request['mail_address']
+        user_desc['mail_address'] = request['mail_address']
 
-            template_vars = {
-                'type': 'email_validation',
-                'user': user_desc,
-                'new_email_address': request['mail_address'],
-                'validation_token': token,
-                'node': db_admin_serialize_node(session, tid, user.language),
-                'notification': db_get_notification(session, tid, user.language)
-            }
+        template_vars = {
+            'type': 'email_validation',
+            'user': user_desc,
+            'new_email_address': request['mail_address'],
+            'validation_token': token,
+            'node': db_admin_serialize_node(session, tid, user.language),
+            'notification': db_get_notification(session, tid, user.language)
+        }
 
-            State.format_and_send_mail(session, tid, user_desc['mail_address'], template_vars)
-
-    parse_pgp_options(user, request)
+        State.format_and_send_mail(session, tid, user_desc['mail_address'], template_vars)
 
     return user
 
@@ -198,6 +170,7 @@ class UserInstance(BaseHandler):
     """
     check_roles = 'user'
     invalidate_cache = True
+    invalidate_cache_of_tenant_only = True
 
     def get(self):
         return get_user(self.session.user_tid,

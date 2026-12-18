@@ -28,7 +28,6 @@ def get_latest_version(packages_file):
         match_version = re.search(r'^Version: (.+)$', entry, re.MULTILINE)
 
         if match_name and match_version:
-            package_name = match_name.group(1)
             package_version = parse_version(match_version.group(1))
 
             # Track the highest version encountered
@@ -87,9 +86,8 @@ class UpdateCheck(HourlyJob):
             packages_file = yield self.fetch_packages_file()
             latest_version = get_latest_version(packages_file.decode())
 
-            if not self.state.tenants[1].cache.notification.enable_notification_emails_admin:
-                yield evaluate_update_notification(self.state, latest_version)
+            yield evaluate_update_notification(self.state, latest_version)
 
             log.debug('The newest version in the repository is: %s', latest_version)
-        except Exception:
-            pass
+        except Exception as e:
+            log.debug('Unable to fetch the latest version from the repository: %s', e)

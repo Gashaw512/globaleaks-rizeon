@@ -1,3 +1,4 @@
+import inspect
 import ipaddress
 import re
 
@@ -9,8 +10,17 @@ from cryptography.hazmat.backends import default_backend
 
 from OpenSSL import SSL
 from OpenSSL._util import lib as _lib
-from OpenSSL.crypto import load_certificate, load_privatekey, FILETYPE_PEM, \
-    dump_certificate_request, X509Req
+from OpenSSL.crypto import load_certificate, load_privatekey, FILETYPE_PEM
+
+# NOTE: pyOpenSSL deprecates passing its own X509/PKey objects to the
+# SSL.Context methods (use_certificate/add_extra_chain_cert/use_privatekey)
+# and asks for cryptography objects instead. That newer API is only
+# available since pyOpenSSL 23.2, while Debian 11 (bullseye, 20.0.1) and
+# Ubuntu 22.04 (jammy, 21.0.0) still ship the old one that only accepts
+# pyOpenSSL objects. Once bullseye and jammy are dropped, load the
+# certificate/key with cryptography (x509.load_pem_x509_certificate /
+# serialization.load_pem_private_key) and pass those objects directly,
+# then remove the load_certificate/load_privatekey imports above.
 
 from twisted.internet import ssl
 
@@ -60,31 +70,26 @@ def gen_rsa_key(bits):
         backend=default_backend()
     )
 
-    key = key.private_bytes(
+    return key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
-
-    return key
 
 
 def gen_ecc_key():
     key = ec.generate_private_key(ec.SECP384R1(), default_backend())
 
-    key = key.private_bytes(
+    return key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
 
-    return key
-
 
 def gen_x509_csr_pem(key_pair, csr_fields, csr_sign_bits):
-    req = gen_x509_csr(key_pair, csr_fields, csr_sign_bits)
-    pem_csr = dump_certificate_request(SSL.FILETYPE_PEM, req)
-    return pem_csr
+    csr = gen_x509_csr(key_pair, csr_fields, csr_sign_bits)
+    return csr.public_bytes(serialization.Encoding.PEM)
 
 
 def gen_selfsigned_certificate(hostname="127.0.0.1", ip="127.0.0.1"):
@@ -154,21 +159,34 @@ def gen_x509_csr(key_pair, csr_fields, csr_sign_bits):
         CN    - Common name
         emailAddress - E-mail address
 
-    :rtype: A `pyopenssl.OpenSSL.crypto.X509Req`
+    :rtype: A `cryptography.x509.CertificateSigningRequest`
     """
-    req = X509Req()
-    subj = req.get_subject()
+    name_oids = {
+        'C': NameOID.COUNTRY_NAME,
+        'ST': NameOID.STATE_OR_PROVINCE_NAME,
+        'L': NameOID.LOCALITY_NAME,
+        'O': NameOID.ORGANIZATION_NAME,
+        'OU': NameOID.ORGANIZATIONAL_UNIT_NAME,
+        'CN': NameOID.COMMON_NAME,
+        'emailAddress': NameOID.EMAIL_ADDRESS,
+    }
 
-    for field, value in csr_fields.items():
-        if value:
-            setattr(subj, field, value)
+    if isinstance(key_pair, str):
+        key_pair = key_pair.encode()
 
-    prv_key = load_privatekey(SSL.FILETYPE_PEM, key_pair)
+    key = serialization.load_pem_private_key(key_pair, password=None, backend=default_backend())
 
-    req.set_pubkey(prv_key)
-    req.sign(prv_key, 'sha'+str(csr_sign_bits))
+    name = x509.Name([
+        x509.NameAttribute(name_oids[field], value)
+        for field, value in csr_fields.items()
+        if value and field in name_oids
+    ])
 
-    return req
+    return (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(name)
+        .sign(key, getattr(hashes, 'SHA%d' % csr_sign_bits)(), default_backend())
+    )
 
 
 def parse_issuer_name(x509):
@@ -188,7 +206,7 @@ def parse_issuer_name(x509):
 
 def split_pem_chain(s):
     """Splits an ascii armored cert chain into a list of strings which could be valid certs"""
-    gex_str = r"-----BEGIN CERTIFICATE-----\r?.+?\r?-----END CERTIFICATE-----\r?\n?"
+    gex_str = r"-----BEGIN CERTIFICATE-----\r?[^-]+?\r?-----END CERTIFICATE-----\r?\n?"
     gex = re.compile(gex_str, re.DOTALL)
 
     try:
@@ -227,6 +245,58 @@ def new_tls_server_context():
         raise Exception("Failed to set the TLS signature algorithms list")
 
     return ctx
+
+
+def client_tls_options(hostname, ctx):
+    """
+    Build an IOpenSSLClientConnectionCreator that performs SNI and server
+    hostname verification reusing the given OpenSSL context.
+
+    Twisted only exposes this functionality, applied to a caller-provided
+    context, through the private ``twisted.internet._sslverify.ClientTLSOptions``
+    class. The public ``twisted.internet.ssl.optionsForClientTLS`` builds its
+    own context and cannot reuse ``new_tls_client_context()``.
+
+    The constructor signature is NOT stable across Twisted releases:
+
+      * Twisted <= 25.5.0:  ``ClientTLSOptions(hostname, ctx)``
+        The context is passed directly; SNI and hostname verification are
+        wired through an info callback installed on the context.
+
+      * Twisted >= 26.4.0:  ``ClientTLSOptions(createConnection, hostname,
+        sendServerName=None)``
+        The context is no longer accepted directly; instead a
+        ``createConnection(tlsProtocol) -> OpenSSL.SSL.Connection`` callable is
+        passed, and SNI/verification are applied in ``clientConnectionForTLS``.
+
+    Both shapes are handled here by introspecting the constructor parameters,
+    so callers keep the stable ``(hostname, ctx)`` contract regardless of the
+    installed Twisted version (verified on 18.9.0, 20.3.0, 22.x, 24.x, 25.5.0
+    and 26.4.0).
+
+    :param hostname: The server hostname to verify (str, not bytes).
+    :param ctx: An OpenSSL.SSL.Context to use for new connections.
+    :return: An object usable as ESMTP/TLSMemoryBIOFactory contextFactory.
+    """
+    try:
+        from twisted.internet._sslverify import ClientTLSOptions
+    except ImportError as e:  # pragma: no cover
+        raise ImportError(
+            "twisted.internet._sslverify.ClientTLSOptions is unavailable in "
+            "this Twisted version; globaleaks.utils.tls.client_tls_options "
+            "needs to be updated to match the installed Twisted release."
+        ) from e
+
+    params = list(inspect.signature(ClientTLSOptions).parameters)
+
+    if "createConnection" in params:
+        # Twisted >= 26.4.0: supply a connection factory bound to our context.
+        # SNI and hostname verification are handled by ClientTLSOptions itself.
+        return ClientTLSOptions(lambda tlsProtocol: SSL.Connection(ctx, None),
+                                hostname)
+
+    # Twisted <= 25.5.0: the context is consumed directly.
+    return ClientTLSOptions(hostname, ctx)
 
 
 def new_tls_client_context():
@@ -296,7 +366,7 @@ class TLSClientContextFactory(ssl.ClientContextFactory):
         return new_tls_client_context()
 
 
-class CtxValidator(object):
+class CtxValidator:
     parents = []
 
     def _validate_parents(self, cfg, ctx, check_expiration):

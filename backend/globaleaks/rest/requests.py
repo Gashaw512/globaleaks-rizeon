@@ -17,6 +17,8 @@ key_regexp = r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$|^[
 key_regexp_or_empty = r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$|^[a-z_]{0,100}$|^$'
 uuid_regexp = r'^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$'
 uuid_regexp_or_empty = r'^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$|^$'
+# The questions of the identity of the whistleblower have an id that is not a UUID
+field_id_regexp = uuid_regexp + r'|^[a-z_]{1,128}$'
 user_role_regexp = r'^(admin|analyst|custodian|receiver)$'
 email_regexp = r'^(([\w+-\.]){0,100}[\w]{1,100}@([\w+-\.]){0,100}[\w]{2,})$'
 email_regexp_or_empty = r'^(([\w+-\.]){0,100}[\w]{1,100}@([\w+-\.]){0,100}[\w]{2,})$|^$'
@@ -99,7 +101,6 @@ FileDesc = {
 
 
 AuthDesc = {
-    'tid': int,
     'username': str,
     'password': str,
     'authcode': str
@@ -134,10 +135,6 @@ AdminUserDesc = {
     'password_change_needed': bool,
     'enabled': bool,
     'mail_address': email_regexp,
-    'pgp_key_remove': bool,
-    'pgp_key_fingerprint': str,
-    'pgp_key_expiration': str,
-    'pgp_key_public': str,
     'language': str,
     'notification': bool,
     'can_edit_general_settings': bool,
@@ -159,10 +156,6 @@ UserUserDesc = {
     'role': user_role_regexp,
     'password_change_needed': bool,
     'mail_address': email_regexp,
-    'pgp_key_remove': bool,
-    'pgp_key_fingerprint': str,
-    'pgp_key_expiration': str,
-    'pgp_key_public': str,
     'language': str,
     'notification': bool
 }
@@ -170,6 +163,27 @@ UserUserDesc = {
 CommentDesc = {
     'content': str,
     'visibility': str
+}
+
+InsertedReportDesc = {
+    'context_id': uuid_regexp,
+    'answers': dict,
+    'receipt': str
+}
+
+RedactionDesc = {
+    'internaltip_id': uuid_regexp,
+    'reference_id': field_id_regexp,
+    'entry': str,
+    'temporary_redaction': list
+}
+
+RedactionUpdateDesc = {
+    'internaltip_id': uuid_regexp,
+    'operation': str,
+    'content_type': str,
+    'temporary_redaction': list,
+    'permanent_redaction': list
 }
 
 OpsDesc = {
@@ -240,15 +254,14 @@ AdminNodeDesc = {
     'log_level': str,
     'log_accesses_of_internal_users': bool,
     'two_factor': bool,
-    'encryption': bool,
     'adminonly': bool,
     'custom_support_url': url_regexp_or_empty,
-    'pgp': bool,
     'user_privacy_policy_text': str,
     'user_privacy_policy_url': str
 }
 
 AdminNetworkDesc = {
+    'onionservice_enable': bool,
     'https_admin': bool,
     'https_analyst': bool,
     'https_custodian': bool,
@@ -497,12 +510,12 @@ WizardDesc = {
     'admin_username': str,
     'admin_name': str,
     'admin_password': str,
-    'admin_mail_address': str,
+    'admin_mail_address': email_regexp_or_empty,
     'admin_escrow': bool,
     'receiver_username': str,
     'receiver_name': str,
     'receiver_password': str,
-    'receiver_mail_address': str,
+    'receiver_mail_address': email_regexp_or_empty,
     'profile': r'^(default)$',
     'skip_admin_account_creation': bool,
     'skip_recipient_account_creation': bool,

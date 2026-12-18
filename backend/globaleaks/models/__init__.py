@@ -6,8 +6,11 @@ import copy
 from datetime import datetime
 
 from globaleaks.models import config_desc
-from globaleaks.models.enums import *
-from globaleaks.models.properties import *
+from globaleaks.models.enums import EnumFieldAttrType, EnumFieldInstance, \
+    EnumFieldOptionScoreType, EnumUserRole, EnumVisibility
+from globaleaks.models.properties import JSON, Boolean, CheckConstraint, \
+    Column, DateTime, Enum, ForeignKeyConstraint, Integer, UnicodeText, \
+    UniqueConstraint, declarative_base, declared_attr, uuid4
 from globaleaks.utils.utility import datetime_now, datetime_never, datetime_null
 
 
@@ -26,7 +29,7 @@ field_types = [
 ]
 
 
-class LocalizationEngine(object):
+class LocalizationEngine:
     """
     This Class can manage all the localized strings inside one ORM object
     """
@@ -88,7 +91,7 @@ def get_localized_values(dictionary, obj, keys, language):
 Base = declarative_base()
 
 
-class Model(object):
+class Model:
     """
     Base ORM model
     """
@@ -223,7 +226,7 @@ class _AuditLog(Model):
     date = Column(DateTime, default=datetime_now, nullable=False)
     type = Column(UnicodeText(24), default='', nullable=False)
     user_id = Column(UnicodeText(36))
-    object_id = Column(UnicodeText(36))
+    object_id = Column(UnicodeText(36), index=True)
     data = Column(JSON)
 
 
@@ -239,7 +242,7 @@ class _Comment(Model):
     author_id = Column(UnicodeText(36))
     content = Column(UnicodeText, nullable=False)
     visibility = Column(Enum(EnumVisibility), default='public', nullable=False)
-    new = Column(Boolean, default=True, nullable=False)
+    new = Column(Boolean, default=True, nullable=False, index=True)
 
     @declared_attr
     def __table_args__(self):
@@ -601,7 +604,7 @@ class _InternalFile(Model):
     name = Column(UnicodeText, nullable=False)
     content_type = Column(JSON, default='', nullable=False)
     size = Column(JSON, default='', nullable=False)
-    new = Column(Boolean, default=True, nullable=False)
+    new = Column(Boolean, default=True, nullable=False, index=True)
     reference_id = Column(UnicodeText(36), default='', nullable=False)
 
     @declared_attr
@@ -744,7 +747,7 @@ class _WhistleblowerFile(Model):
     internalfile_id = Column(UnicodeText(36), nullable=False, index=True)
     receivertip_id = Column(UnicodeText(36), nullable=False, index=True)
     access_date = Column(DateTime, default=datetime_null, nullable=False)
-    new = Column(Boolean, default=True, nullable=False)
+    new = Column(Boolean, default=True, nullable=False, index=True)
 
     @declared_attr
     def __table_args__(self):
@@ -766,7 +769,7 @@ class _ReceiverTip(Model):
     access_date = Column(DateTime, default=datetime_null, nullable=False)
     last_access = Column(DateTime, default=datetime_null, nullable=False)
     last_notification = Column(DateTime, default=datetime_null, nullable=False)
-    new = Column(Boolean, default=True, nullable=False)
+    new = Column(Boolean, default=True, nullable=False, index=True)
     enable_notifications = Column(Boolean, default=True, nullable=False)
     crypto_tip_prv_key = Column(UnicodeText(84), default='', nullable=False)
     deprecated_crypto_files_prv_key = Column(UnicodeText(84), default='', nullable=False)
@@ -974,7 +977,7 @@ class _User(Model):
     two_factor_secret = Column(UnicodeText(32), default='', nullable=False)
     reminder_date = Column(DateTime, default=datetime_null, nullable=False)
 
-    # BEGIN of PGP key fields
+    # BEGIN of PGP key fields: no longer used, kept until their removal from the database
     pgp_key_fingerprint = Column(UnicodeText, default='', nullable=False)
     pgp_key_public = Column(UnicodeText, default='', nullable=False)
     pgp_key_expiration = Column(DateTime, default=datetime_null, nullable=False)
@@ -1039,7 +1042,7 @@ class _ReceiverFile(Model):
     access_date = Column(DateTime, default=datetime_null, nullable=False)
     description = Column(UnicodeText, default="", nullable=False)
     visibility = Column(Enum(EnumVisibility), default='public', nullable=False)
-    new = Column(Boolean, default=True, nullable=False)
+    new = Column(Boolean, default=True, nullable=False, index=True)
 
     @declared_attr
     def __table_args__(self):

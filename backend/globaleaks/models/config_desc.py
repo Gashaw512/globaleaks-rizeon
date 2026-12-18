@@ -29,6 +29,16 @@ class Bool(Item):
     _type = bool
 
 
+class List(Item):
+    _type = list
+
+    def __init__(self, *args, **kwargs):
+        if 'default' not in kwargs:
+            kwargs['default'] = list
+
+        Item.__init__(self, *args, **kwargs)
+
+
 ConfigDescriptor = {
     'acme': Bool(default=False),
     'acme_accnt_key': Unicode(),
@@ -84,8 +94,9 @@ ConfigDescriptor = {
     'mode': Unicode(default='default'),
     'name': Unicode(default='GLOBALEAKS'),
     'onionservice': Unicode(default=''),
+    'onionservice_enable': Bool(default=True),
     'password_change_period': Int(default=365),  # Days
-    'pgp': Bool(default=False),
+    'protected_users': List(),  # List of ids of users protected from deletion and password reset
     'reachable_via_web': Bool(default=True),
     'receipt_salt': Unicode(default=GCE.generate_salt),
     'rootdomain': Unicode(default=''),
@@ -182,8 +193,8 @@ ConfigFilters = {
         'mode',
         'name',
         'onionservice',
+        'onionservice_enable',
         'password_change_period',
-        'pgp',
         'reachable_via_web',
         'receipt_salt',
         'rootdomain',
@@ -251,7 +262,6 @@ ConfigFilters = {
         'name',
         'onionservice',
         'password_change_period',
-        'pgp',
         'receipt_salt',
         'rootdomain',
         'show_contexts_in_alphabetical_order',
@@ -298,6 +308,7 @@ ConfigFilters = {
         'https_custodian',
         'https_receiver',
         'https_whistleblower',
+        'onionservice_enable',
         'reachable_via_web',
         'ip_filter_admin',
         'ip_filter_admin_enable',
@@ -355,7 +366,6 @@ ConfigFilters = {
         'name',
         'mode',
         'onionservice',
-        'pgp',
         'receipt_salt',
         'rootdomain',
         'show_contexts_in_alphabetical_order',
@@ -410,8 +420,6 @@ ConfigL10NFilters = {
         'admin_anomaly_disk_low',
         'admin_anomaly_mail_template',
         'admin_anomaly_mail_title',
-        'admin_pgp_alert_mail_template',
-        'admin_pgp_alert_mail_title',
         'admin_signup_alert_mail_template',
         'admin_signup_alert_mail_title',
         'admin_test_mail_template',
@@ -435,8 +443,6 @@ ConfigL10NFilters = {
         'identity_provided_mail_title',
         'password_reset_validation_mail_template',
         'password_reset_validation_mail_title',
-        'pgp_alert_mail_template',
-        'pgp_alert_mail_title',
         'signup_mail_template',
         'signup_mail_title',
         'software_update_available_mail_template',

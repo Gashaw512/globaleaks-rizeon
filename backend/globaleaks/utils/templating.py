@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 
 from globaleaks import __version__
 from globaleaks.rest import errors
-from globaleaks.utils.pgp import PGPContext
 from globaleaks.utils.sock import isIPAddress
 from globaleaks.utils.utility import \
     datetime_to_pretty_str, \
@@ -57,14 +56,6 @@ export_comment_keywords = [
 expiration_summary_keywords = [
     '{ExpiringSubmissionCount}',
     '{EarliestExpirationDate}'
-]
-
-admin_pgp_alert_keywords = [
-    '{PGPKeyInfoList}'
-]
-
-user_pgp_alert_keywords = [
-    '{PGPKeyInfo}'
 ]
 
 admin_anomaly_keywords = [
@@ -133,7 +124,7 @@ def indent_text(text, n=1):
     return '\n'.join([('  ' * n if not line.isspace() else '') + line for line in text.splitlines()])
 
 
-class Keyword(object):
+class Keyword:
     keyword_list = []
     data_keys = []
 
@@ -245,10 +236,14 @@ class TipKeyword(UserNodeKeyword):
                 output = self.dump_fields(output, field['children'], entry, indent_n)
             else:
                 output += indent_text(entry.get('value', ''), indent_n) + '\n'
-        except (KeyError, TypeError, AttributeError, ValueError):
+        except (KeyError, TypeError, AttributeError, ValueError, OverflowError, OSError):
             # KeyError/TypeError/AttributeError: malformed field or answer dict.
-            # ValueError: the 'daterange' branch (currently with a placeholder
-            # string) can fail in int()/datetime.fromtimestamp().
+            # ValueError/OverflowError/OSError: the 'daterange' branch can fail in
+            # int()/datetime.fromtimestamp() on a malformed or out-of-range value
+            # (e.g. an oversized timestamp). Submission validation already rejects
+            # such values; this stays a defense-in-depth guard so a value that
+            # nonetheless reaches the export (e.g. legacy data) degrades gracefully
+            # instead of crashing the report export.
             pass
 
         return output + '\n'
@@ -385,32 +380,6 @@ class ExpirationSummaryKeyword(UserNodeKeyword):
 
     def UrlPath(self):
         return '/#/recipient/reports'
-
-
-class AdminPGPAlertKeyword(UserNodeKeyword):
-    keyword_list = UserNodeKeyword.keyword_list + admin_pgp_alert_keywords
-    data_keys = UserNodeKeyword.data_keys + ['users']
-
-    def PGPKeyInfoList(self):
-        ret = ''
-        for r in self.data['users']:
-            fingerprint = r['pgp_key_fingerprint']
-            key = fingerprint[:7] if fingerprint is not None else ''
-
-            ret += '\t%s, %s (%s)\n' % (r['name'],
-                                        key,
-                                        datetime_to_day_str(r['pgp_key_expiration']))
-        return ret
-
-
-class PGPAlertKeyword(UserNodeKeyword):
-    keyword_list = UserNodeKeyword.keyword_list + user_pgp_alert_keywords
-
-    def PGPKeyInfo(self):
-        fingerprint = self.data['user']['pgp_key_fingerprint']
-        key = fingerprint[:7] if fingerprint is not None else ''
-
-        return '\t0x%s (%s)' % (key, datetime_to_day_str(self.data['user']['pgp_key_expiration']))
 
 
 class AnomalyKeyword(UserNodeKeyword):
@@ -599,8 +568,6 @@ supported_template_types = {
     'tip_update': TipKeyword,
     'tip_expiration_summary': ExpirationSummaryKeyword,
     'unread_tips': UserNodeKeyword,
-    'pgp_alert': PGPAlertKeyword,
-    'admin_pgp_alert': AdminPGPAlertKeyword,
     'export_template': TipKeyword,
     'export_comment': ExportMessageKeyword,
     'admin_anomaly': AnomalyKeyword,
@@ -621,7 +588,7 @@ supported_template_types = {
 }
 
 
-class Templating(object):
+class Templating:
     def format_template(self, raw_template, data):
         keyword_converter = supported_template_types[data['type']](data)
 
@@ -633,9 +600,8 @@ class Templating(object):
                 variable_content = re.sub("}", ")", variable_content)
                 raw_template = raw_template.replace(kw, variable_content)
 
-        raw_template = raw_template.rstrip()
+        return raw_template.rstrip()
 
-        return raw_template
 
     def get_mail_subject_and_body(self, data):
         subject_template = ''
@@ -655,13 +621,5 @@ class Templating(object):
 
         subject = self.format_template(subject_template, data)
         body = self.format_template(body_template, data)
-
-        if 'user' in data and data['user']['pgp_key_public']:
-            try:
-                body = PGPContext(data['user']['pgp_key_public']).encrypt_message(body)
-            except Exception:
-                # Security: if PGP encryption fails for ANY reason, drop the body.
-                # Falling back to plaintext would defeat the recipient's PGP key.
-                body = ""
 
         return subject, body

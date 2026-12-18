@@ -1,10 +1,9 @@
-from twisted.internet.defer import inlineCallbacks, returnValue
+from twisted.internet.defer import inlineCallbacks
 
 from globaleaks import models, LANGUAGES_SUPPORTED_CODES, LANGUAGES_SUPPORTED
 from globaleaks.db.appdata import load_appdata
 from globaleaks.handlers.base import BaseHandler
 from globaleaks.handlers.public import db_get_languages
-from globaleaks.models import EnabledLanguage
 from globaleaks.models.config import ConfigFactory, ConfigL10NFactory
 from globaleaks.orm import db_del, db_log, tw
 from globaleaks.rest import errors, requests
@@ -56,7 +55,7 @@ def db_admin_serialize_node(session, tid, language, config_desc='node'):
     :return: Return the serialized configuration for the specified tenant
     """
     config = ConfigFactory(session, tid)
-    root_config = ConfigFactory(session, tid)
+    root_config = ConfigFactory(session, 1)
 
     ret = config.serialize(config_desc)
 
@@ -93,9 +92,13 @@ def db_update_node(session, tid, user_session, request, language):
     :param language: the language in which to localize data
     :return: Return the serialized configuration for the specified tenant
     """
-    root_config = ConfigFactory(session, 1)
-
     config = ConfigFactory(session, tid)
+
+    # The mode of a secondary tenant is changed only through the management
+    # of the tenants and the settings of the signup are the ones of the root
+    # tenant: the administrator of a secondary tenant must not change any of them
+    if tid != 1:
+        request = {k: v for k, v in request.items() if k not in ('mode', 'enable_signup', 'rootdomain')}
 
     config.update('node', request)
 
@@ -142,7 +145,7 @@ class NodeInstance(BaseHandler):
                        self.request.language,
                        config_desc=config[0])
 
-        returnValue(ret)
+        return ret
 
     @inlineCallbacks
     def put(self):
@@ -160,4 +163,4 @@ class NodeInstance(BaseHandler):
                        request,
                        self.request.language)
 
-        returnValue(ret)
+        return ret

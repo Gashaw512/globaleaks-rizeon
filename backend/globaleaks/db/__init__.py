@@ -1,17 +1,19 @@
+import json
 import os
 import sys
 import traceback
 import sqlalchemy
 
+from sqlalchemy import UnicodeText, and_, or_, type_coerce
 from globaleaks import models, DATABASE_VERSION
 from globaleaks.handlers.admin.https import db_load_tls_configs
+from globaleaks.handlers.public import MAX_SERIALIZATION_DEPTH
 from globaleaks.models import Base, Config
 from globaleaks.models.config_desc import ConfigFilters
 from globaleaks.orm import get_engine, get_session, make_db_uri, transact, transact_sync
 from globaleaks.settings import Settings
 from globaleaks.state import State, TenantState
 from globaleaks.utils import fs
-from globaleaks.utils.crypto import sha256
 from globaleaks.utils.log import log
 from globaleaks.utils.objectdict import ObjectDict
 
@@ -103,8 +105,6 @@ def update_db():
 
         sync_clean_untracked_files()
 
-        sync_fix_receipt_auth_downgrade()
-
     except Exception as exception:
         log.err('Failure: %s', exception)
         log.err('Verbose exception traceback:')
@@ -154,30 +154,6 @@ def sync_clean_untracked_files(session):
                 log.err('Failed to remove untracked file', file_to_remove)
 
 
-def db_fix_receipt_auth_downgrade(session):
-    """
-    Normalize tenants with mixed receipt hash formats to the client-derived format
-
-    :param session: An ORM session
-    """
-    mixed_tids = session.query(models.InternalTip.tid) \
-                        .group_by(models.InternalTip.tid) \
-                        .having(sqlalchemy.and_(sqlalchemy.func.max(sqlalchemy.func.length(models.InternalTip.receipt_hash)) >= 64,
-                                                sqlalchemy.func.min(sqlalchemy.func.length(models.InternalTip.receipt_hash)) < 64)) \
-                        .subquery()
-
-    for itip in session.query(models.InternalTip) \
-                       .filter(models.InternalTip.tid.in_(session.query(mixed_tids.c.tid)),
-                               sqlalchemy.func.length(models.InternalTip.receipt_hash) < 64):
-        log.err('Neutralizing receipt-auth downgrade report: tid=%d id=%s', itip.tid, itip.id)
-        itip.receipt_hash = sha256(itip.id).decode()
-
-
-@transact_sync
-def sync_fix_receipt_auth_downgrade(session):
-    db_fix_receipt_auth_downgrade(session)
-
-
 @transact_sync
 def sync_initialize_snimap(session):
     """
@@ -188,7 +164,66 @@ def sync_initialize_snimap(session):
         State.snimap.load(cfg['tid'], cfg)
 
 
-def db_refresh_tenant_cache(session, to_refresh=None):
+def db_get_tenants_using_voice(session, tids):
+    """
+    Identify the tenants making use of questions of type voice.
+
+    The evaluation spans every context of the tenant, hidden ones included:
+    submissions are performed through hidden contexts as well and the
+    microphone permission has therefore to be granted independently of the
+    visibility of the context carrying the question.
+
+    :param session: An ORM session
+    :param tids: The tenant IDs to be evaluated
+    :return: The subset of the tenant IDs using questions of type voice
+    """
+    # The questions of type voice are walked upwards up to the steps
+    # referencing them, following at each level both the question nesting and
+    # the questions inheriting the type from a template, as done in reverse by
+    # the serialization. The walk is bounded by the same cap applied to the
+    # serialization recursion.
+    frontier = {f[0] for f in session.query(models.Field.id).filter(models.Field.type == 'voice')}
+
+    seen = set()
+    step_ids = set()
+    depth = 0
+
+    while frontier and depth < MAX_SERIALIZATION_DEPTH:
+        frontier |= {f[0] for f in session.query(models.Field.id)
+                                          .filter(or_(models.Field.template_override_id.in_(frontier),
+                                                      and_(models.Field.template_override_id.is_(None),
+                                                           models.Field.template_id.in_(frontier))))}
+
+        frontier -= seen
+        seen |= frontier
+
+        parents = set()
+        for step_id, fieldgroup_id in session.query(models.Field.step_id, models.Field.fieldgroup_id) \
+                                             .filter(models.Field.id.in_(frontier)):
+            if step_id is not None:
+                step_ids.add(step_id)
+
+            if fieldgroup_id is not None:
+                parents.add(fieldgroup_id)
+
+        frontier = parents
+        depth += 1
+
+    questionnaire_ids = {s[0] for s in session.query(models.Step.questionnaire_id)
+                                              .filter(models.Step.id.in_(step_ids))}
+
+    return {t[0] for t in session.query(models.Context.tid)
+                                 .filter(models.Context.tid.in_(tids),
+                                         or_(models.Context.questionnaire_id.in_(questionnaire_ids),
+                                             models.Context.additional_questionnaire_id.in_(questionnaire_ids)))
+                                 .distinct()}
+
+
+def db_refresh_tenant_cache(session, to_refresh=None, tenant_only=False):
+    """
+    :param to_refresh: The tenant to refresh; all of them if None or if the root one
+    :param tenant_only: Refresh only the root tenant and not, with it, all the others
+    """
     active_tids = set([tid[0] for tid in session.query(models.Tenant.id).filter(models.Tenant.active.is_(True))])
 
     cached_tids = set(State.tenants.keys())
@@ -215,7 +250,7 @@ def db_refresh_tenant_cache(session, to_refresh=None):
 
         del State.tenants[tid]
 
-    if to_refresh is None or to_refresh == 1:
+    if to_refresh is None or (to_refresh == 1 and not tenant_only):
         tids = active_tids
     else:
         tids = [to_refresh] if to_refresh in active_tids else []
@@ -233,6 +268,7 @@ def db_refresh_tenant_cache(session, to_refresh=None):
 
         tenant_cache['redirects'] = {}
         tenant_cache['custodian'] = False
+        tenant_cache['microphone'] = False
         tenant_cache['notification'] = ObjectDict()
         tenant_cache['notification'].admin_list = []
         tenant_cache['hostnames'] = []
@@ -245,28 +281,35 @@ def db_refresh_tenant_cache(session, to_refresh=None):
                             .filter(models.EnabledLanguage.tid.in_(tids)):
         State.tenants[tid].cache['languages_enabled'].append(lang)
 
-    for cfg in session.query(Config).filter(Config.tid.in_(tids)):
-        tenant_cache = State.tenants[cfg.tid].cache
+    node_variables = set(ConfigFilters['node']) | {'https_cert', 'tor_onion_key'}
+    notification_variables = set(ConfigFilters['notification'])
 
-        if cfg.var_name in ['https_cert', 'tor_onion_key']:
-            tenant_cache[cfg.var_name] = cfg.value
-        elif cfg.var_name in ConfigFilters['node']:
-            tenant_cache[cfg.var_name] = cfg.value
-        elif cfg.var_name in ConfigFilters['notification']:
-            tenant_cache['notification'][cfg.var_name] = cfg.value
+    # The rows, a hundred for each tenant, are read as text and decoded here:
+    # through the type of the column each one costs twice as much
+    for tid, var_name, value in session.query(Config.tid, Config.var_name, type_coerce(Config.value, UnicodeText)) \
+                                       .filter(Config.tid.in_(tids),
+                                               Config.var_name.in_(node_variables | notification_variables)):
+        if var_name in node_variables:
+            State.tenants[tid].cache[var_name] = json.loads(value)
+        else:
+            State.tenants[tid].cache['notification'][var_name] = json.loads(value)
 
-    for tid, mail, pub_key in session.query(models.User.tid, models.User.mail_address, models.User.pgp_key_public) \
+    for tid, mail in session.query(models.User.tid, models.User.mail_address) \
                                      .filter(models.User.role == 'admin',
                                              models.User.enabled.is_(True),
                                              models.User.notification.is_(True),
                                              models.User.tid.in_(tids)):
-        State.tenants[tid].cache.notification.admin_list.extend([(mail, pub_key)])
+        State.tenants[tid].cache.notification.admin_list.append(mail)
 
-    for custodian in session.query(models.User) \
-                            .filter(models.User.role == 'custodian',
-                                    models.User.enabled.is_(True),
-                                    models.User.tid.in_(tids)):
-        State.tenants[custodian.tid].cache['custodian'] = True
+    for (tid,) in session.query(models.User.tid) \
+                         .filter(models.User.role == 'custodian',
+                                 models.User.enabled.is_(True),
+                                 models.User.tid.in_(tids)) \
+                         .distinct():
+        State.tenants[tid].cache['custodian'] = True
+
+    for tid in db_get_tenants_using_voice(session, tids):
+        State.tenants[tid].cache['microphone'] = True
 
     for redirect in session.query(models.Redirect).filter(models.Redirect.tid.in_(tids)):
         State.tenants[redirect.tid].cache['redirects'][redirect.path1] = redirect.path2
@@ -279,11 +322,18 @@ def db_refresh_tenant_cache(session, to_refresh=None):
         if tenant_cache.hostname and tenant_cache.reachable_via_web:
             tenant_cache.hostnames.append(tenant_cache.hostname.encode())
 
+        # A site withdrawing its onion service is reached as a subdomain of the one of the first
+        # site, while that one is published
+        if not tenant_cache.onionservice_enable:
+            tenant_cache.onionservice = ''
+
+        root_onionservice = root_tenant_cache.onionservice if root_tenant_cache.onionservice_enable else ''
+
         if tenant_cache.onionservice:
             tenant_cache.onionnames.append(tenant_cache.onionservice.encode())
 
-        if not tenant_cache.onionservice and root_tenant_cache.onionservice:
-            tenant_cache.onionservice = tenant_cache.subdomain + '.' + root_tenant_cache.onionservice
+        if not tenant_cache.onionservice and root_onionservice:
+            tenant_cache.onionservice = tenant_cache.subdomain + '.' + root_onionservice
 
         if tenant_cache.subdomain:
             State.tenant_subdomain_id_map[tenant_cache.subdomain] = tid
@@ -291,8 +341,8 @@ def db_refresh_tenant_cache(session, to_refresh=None):
             if root_tenant_cache.rootdomain and tenant_cache.reachable_via_web:
                 tenant_cache.hostnames.append('{}.{}'.format(tenant_cache.subdomain, root_tenant_cache.rootdomain).encode())
 
-            if root_tenant_cache.onionservice:
-                tenant_cache.onionnames.append('{}.{}'.format(tenant_cache.subdomain, root_tenant_cache.onionservice).encode())
+            if root_onionservice:
+                tenant_cache.onionnames.append('{}.{}'.format(tenant_cache.subdomain, root_onionservice).encode())
 
         State.tenant_hostname_id_map.update({h: tid for h in tenant_cache.hostnames + tenant_cache.onionnames})
 
@@ -309,5 +359,5 @@ def refresh_tenant_cache(session, tid=None):
 
 
 @transact_sync
-def sync_refresh_tenant_cache(session, tid=None):
-    return db_refresh_tenant_cache(session, tid)
+def sync_refresh_tenant_cache(session, tid=None, tenant_only=False):
+    return db_refresh_tenant_cache(session, tid, tenant_only)

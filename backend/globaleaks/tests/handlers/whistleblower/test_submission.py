@@ -1,16 +1,18 @@
+import sqlite3
+import threading
 from types import SimpleNamespace
 
 from twisted.internet.defer import inlineCallbacks
 from twisted.trial import unittest
 
-from globaleaks import models
-from globaleaks.db import db_fix_receipt_auth_downgrade
+from globaleaks import models, orm
 from globaleaks.handlers import auth
 from globaleaks.handlers.whistleblower import submission, wbtip
 from globaleaks.jobs import delivery
 from globaleaks.orm import transact
 from globaleaks.rest import errors
 from globaleaks.tests import helpers
+from globaleaks.settings import Settings
 from globaleaks.utils.crypto import GCE
 
 
@@ -24,17 +26,6 @@ def inject_legacy_receipt_report(session, context_id):
     session.add(itip)
     session.flush()
     return itip.id
-
-
-@transact
-def run_fix_receipt_auth_downgrade(session):
-    db_fix_receipt_auth_downgrade(session)
-
-
-@transact
-def get_receipt_hash(session, itip_id):
-    return session.query(models.InternalTip.receipt_hash) \
-                  .filter(models.InternalTip.id == itip_id).one()[0]
 
 
 @transact
@@ -57,7 +48,8 @@ def set_receiver_forcefully_selected(session, user_id, value):
 @transact
 def validate_submission_receivers(session, context_id, steps, answers, requested_receivers):
     context = session.query(models.Context).filter(models.Context.id == context_id).one()
-    submission.db_validate_submission_receivers(session, context, steps, answers, False, requested_receivers)
+    enabled_answers = submission.db_clear_disabled_answers(steps, answers, False)
+    submission.db_validate_submission_receivers(session, context, steps, enabled_answers, requested_receivers)
 
 
 @transact
@@ -107,6 +99,34 @@ def scoring_steps():
     }]
 
 
+def gated_scoring_steps():
+    # f-high carries a high-score option but is enabled only when opt-gate is
+    # selected on f-gate; f-gate options carry no score.
+    return [{
+        'children': [
+            {
+                'id': 'f-gate',
+                'type': 'selectbox',
+                'triggered_by_options': [],
+                'options': [
+                    {'id': 'opt-gate', 'score_type': 'addition', 'score_points': 0},
+                    {'id': 'opt-other', 'score_type': 'addition', 'score_points': 0},
+                ],
+                'children': []
+            },
+            {
+                'id': 'f-high',
+                'type': 'selectbox',
+                'triggered_by_options': [{'field': 'f-gate', 'option': 'opt-gate', 'sufficient': True}],
+                'options': [
+                    {'id': 'opt-high', 'score_type': 'addition', 'score_points': 100},
+                ],
+                'children': []
+            }
+        ]
+    }]
+
+
 def trigger_steps(triggered, triggered2=None):
     return [{
         'children': [
@@ -126,6 +146,27 @@ def trigger_steps(triggered, triggered2=None):
                 'triggered_by_options': [],
                 'options': [
                     {'id': 'opt-trigger-2', 'trigger_receiver': triggered2 or []},
+                ],
+                'children': []
+            }
+        ]
+    }]
+
+
+def checkbox_trigger_steps():
+    # A checkbox whose boxes each trigger their own recipients, and a selectbox
+    # answered with a single option
+    return [{
+        'children': [
+            {
+                'id': 'f-check',
+                'type': 'checkbox',
+                'triggered_by_options': [],
+                'options': [
+                    {'id': 'opt-c1', 'trigger_receiver': ['r1']},
+                    {'id': 'opt-c2', 'trigger_receiver': ['r2', 'r3']},
+                    {'id': 'opt-c3', 'trigger_receiver': ['r3', 'r4']},
+                    {'id': 'opt-c4', 'trigger_receiver': []},
                 ],
                 'children': []
             }
@@ -198,34 +239,55 @@ def chained_trigger_steps(triggered):
 
 
 class TestReceiversOverrideEvaluation(unittest.TestCase):
+    def override_for(self, steps, answers):
+        # Mirror the production pipeline: the answers are first reconciled with
+        # the trigger logic (see db_create_submission) and the override is then
+        # derived from the enabled fields only.
+        enabled_answers = submission.db_clear_disabled_answers(steps, answers, False)
+        return submission.evaluate_receivers_override(steps, enabled_answers)
+
     def test_no_selected_trigger_option_yields_no_override(self):
         steps = trigger_steps(['r1', 'r2'])
-        self.assertIsNone(submission.evaluate_receivers_override(steps, {}, False))
-        self.assertIsNone(submission.evaluate_receivers_override(steps, {'f-select': [{'value': 'opt-plain'}]}, False))
+        self.assertIsNone(self.override_for(steps, {}))
+        self.assertIsNone(self.override_for(steps, {'f-select': [{'value': 'opt-plain'}]}))
 
     def test_selected_trigger_option_yields_override(self):
         steps = trigger_steps(['r1', 'r2'])
         answers = {'f-select': [{'value': 'opt-trigger'}]}
-        self.assertEqual(submission.evaluate_receivers_override(steps, answers, False), ['r1', 'r2'])
+        self.assertEqual(self.override_for(steps, answers), ['r1', 'r2'])
 
     def test_last_selected_trigger_option_wins(self):
         # The override matches the client: the last selected option that
         # declares a trigger_receiver replaces the previous one
         steps = trigger_steps(['r1'], ['r2', 'r3'])
         answers = {'f-select': [{'value': 'opt-trigger'}], 'f-select-2': [{'value': 'opt-trigger-2'}]}
-        self.assertEqual(submission.evaluate_receivers_override(steps, answers, False), ['r2', 'r3'])
+        self.assertEqual(self.override_for(steps, answers), ['r2', 'r3'])
+
+    def test_ticked_checkboxes_sum_their_triggered_recipients(self):
+        # A checkbox accepts more than one answer: the recipients triggered are
+        # the ones of every box ticked, taken together and without repetitions
+        steps = checkbox_trigger_steps()
+
+        answers = {'f-check': [{'opt-c1': True, 'opt-c2': False, 'opt-c3': False, 'opt-c4': False}]}
+        self.assertEqual(self.override_for(steps, answers), ['r1'])
+
+        answers = {'f-check': [{'opt-c1': True, 'opt-c2': True, 'opt-c3': True, 'opt-c4': True}]}
+        self.assertEqual(self.override_for(steps, answers), ['r1', 'r2', 'r3', 'r4'])
+
+        answers = {'f-check': [{'opt-c1': False, 'opt-c2': False, 'opt-c3': False, 'opt-c4': True}]}
+        self.assertIsNone(self.override_for(steps, answers))
 
     def test_trigger_option_on_disabled_field_is_ignored(self):
         # A trigger option selected on a field that is not enabled by its own
         # triggering conditions must not produce an override
         steps = gated_trigger_steps(['r1'])
         answers = {'f-gate': [{'value': 'opt-other'}], 'f-gated': [{'value': 'opt-gated-trigger'}]}
-        self.assertIsNone(submission.evaluate_receivers_override(steps, answers, False))
+        self.assertIsNone(self.override_for(steps, answers))
 
         # When the gating option is selected the field becomes enabled and the
         # override is produced
         answers = {'f-gate': [{'value': 'opt-gate'}], 'f-gated': [{'value': 'opt-gated-trigger'}]}
-        self.assertEqual(submission.evaluate_receivers_override(steps, answers, False), ['r1'])
+        self.assertEqual(self.override_for(steps, answers), ['r1'])
 
     def test_trigger_through_disabled_source_field_is_ignored(self):
         # A modified client cannot smuggle an override by selecting the trigger
@@ -236,17 +298,19 @@ class TestReceiversOverrideEvaluation(unittest.TestCase):
         smuggled = {'f-a': [{'value': 'opt-a2'}],
                     'f-b': [{'value': 'opt-b1'}],
                     'f-c': [{'value': 'opt-c-trigger'}]}
-        self.assertIsNone(submission.evaluate_receivers_override(steps, smuggled, False))
+        self.assertIsNone(self.override_for(steps, smuggled))
 
         legit = {'f-a': [{'value': 'opt-a1'}],
                  'f-b': [{'value': 'opt-b1'}],
                  'f-c': [{'value': 'opt-c-trigger'}]}
-        self.assertEqual(submission.evaluate_receivers_override(steps, legit, False), ['r1'])
+        self.assertEqual(self.override_for(steps, legit), ['r1'])
 
     def test_evaluation_does_not_mutate_answers(self):
+        # The reconciliation works on a copy: the original answers, still needed
+        # for storage, must be left untouched.
         steps = chained_trigger_steps(['r1'])
         answers = {'f-a': [{'value': 'opt-a2'}], 'f-b': [{'value': 'opt-b1'}]}
-        submission.evaluate_receivers_override(steps, answers, False)
+        self.override_for(steps, answers)
         self.assertEqual(answers, {'f-a': [{'value': 'opt-a2'}], 'f-b': [{'value': 'opt-b1'}]})
 
 
@@ -282,43 +346,50 @@ class TestAnswersSchemaValidation(unittest.TestCase):
             F_LEAF: [{'value': 'x'}],
             F_GROUP: [{F_CHILD: [{'value': 'y'}]}]
         }
-        # No exception expected
         submission.db_validate_submission_answers(steps, answers)
+        # Canonical answers are kept verbatim
+        self.assertEqual(answers, {
+            F_LEAF: [{'value': 'x'}],
+            F_GROUP: [{F_CHILD: [{'value': 'y'}]}]
+        })
 
-    def test_leaf_answer_data_is_left_untouched(self):
-        # Non-list entry attributes (value, transient UI flags, checkbox option
-        # ids mapping to strings) are not recursion targets and must pass.
+    def test_unrecognized_leaf_keys_are_stripped(self):
+        # The client's transient required_status flag and any key a modified
+        # client appends carry no answer data: they are dropped so they can
+        # neither be persisted nor escape the per-field checks.
         steps = schema_with_fieldgroup()
         answers = {
-            F_LEAF: [{'value': 'x', 'required_status': False, F_UNKNOWN: 'True'}]
+            F_LEAF: [{'value': 'x', 'required_status': False, F_UNKNOWN: 'y'}]
         }
         submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_LEAF: [{'value': 'x'}]})
 
-    def test_unknown_top_level_field_is_rejected(self):
+    def test_unknown_top_level_field_is_stripped(self):
         steps = schema_with_fieldgroup()
-        answers = {F_UNKNOWN: [{'value': 'x'}]}
-        self.assertRaises(errors.InputValidationError,
-                          submission.db_validate_submission_answers, steps, answers)
+        answers = {F_LEAF: [{'value': 'x'}], F_UNKNOWN: [{'value': 'y'}]}
+        submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_LEAF: [{'value': 'x'}]})
 
-    def test_nested_field_not_in_fieldgroup_is_rejected(self):
+    def test_nested_field_not_in_fieldgroup_is_stripped(self):
         # A field id nested where the schema does not define it as a child
         steps = schema_with_fieldgroup()
         answers = {F_GROUP: [{F_UNKNOWN: [{'value': 'x'}]}]}
-        self.assertRaises(errors.InputValidationError,
-                          submission.db_validate_submission_answers, steps, answers)
+        submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_GROUP: [{}]})
 
-    def test_nested_list_under_a_leaf_field_is_rejected(self):
-        # A leaf field has no children: smuggling a nested field-id list into
-        # its entry must be rejected.
+    def test_nested_list_under_a_leaf_field_is_stripped(self):
+        # A leaf field has no children: a nested field-id list smuggled into
+        # its entry is dropped rather than recursed into.
         steps = schema_with_fieldgroup()
         answers = {F_LEAF: [{F_CHILD: [{'value': 'x'}]}]}
-        self.assertRaises(errors.InputValidationError,
-                          submission.db_validate_submission_answers, steps, answers)
+        submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_LEAF: [{}]})
 
-    def test_deeply_nested_answers_are_rejected(self):
+    def test_deeply_nested_answers_are_pruned_without_deep_recursion(self):
         # The denial-of-service payload: a field id recursively nested far
-        # beyond the recursion limit. The validation, driven by the schema,
-        # rejects it at the first level without recursing.
+        # beyond the recursion limit. The traversal, driven by the schema,
+        # drops it at the first level (F_GROUP is not a child of itself) without
+        # ever recursing to the attacker-controlled depth.
         steps = schema_with_fieldgroup()
         entry = {}
         cur = entry
@@ -327,15 +398,16 @@ class TestAnswersSchemaValidation(unittest.TestCase):
             cur[F_GROUP] = [child]
             cur = child
         answers = {F_GROUP: [entry]}
-        self.assertRaises(errors.InputValidationError,
-                          submission.db_validate_submission_answers, steps, answers)
+        submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_GROUP: [{}]})
 
-    def test_non_uuid_keys_and_non_list_values_are_ignored(self):
-        # Keys that are not field-id shaped, or that do not carry a list, are
-        # never recursed into by the readers and are intentionally not policed.
+    def test_non_uuid_keys_and_non_list_values_are_stripped(self):
+        # Keys that are not field-id shaped, or that do not carry recognised
+        # answer data, are never read by the consumers and are dropped.
         steps = schema_with_fieldgroup()
         answers = {F_LEAF: [{'not-a-uuid': [{'value': 'x'}], 'value': 'y'}]}
         submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_LEAF: [{'value': 'y'}]})
 
 
 # Field and option ids shaped like the UUIDs the answers validation acts upon
@@ -418,6 +490,16 @@ class TestAnswersConstraintsValidation(unittest.TestCase):
         steps = schema_with_constraints()
         answers = {F_CHECK: [{OPT_A: True, OPT_B: False, 'required_status': False}]}
         submission.db_validate_submission_answers(steps, answers)
+        # The boolean option flags are kept; the transient flag is stripped
+        self.assertEqual(answers, {F_CHECK: [{OPT_A: True, OPT_B: False}]})
+
+    def test_non_boolean_checkbox_flag_is_stripped(self):
+        # A flag that is not a boolean (e.g. an oversized string smuggled under
+        # a valid option id) carries no selection and is dropped.
+        steps = schema_with_constraints()
+        answers = {F_CHECK: [{OPT_A: 'x' * 10000}]}
+        submission.db_validate_submission_answers(steps, answers)
+        self.assertEqual(answers, {F_CHECK: [{}]})
 
     def test_inexistent_checkbox_option_is_rejected(self):
         steps = schema_with_constraints()
@@ -512,6 +594,27 @@ class TestServersideScore(unittest.TestCase):
         self.assertEqual(self.evaluate({'f-select': 'not-a-list'}), 0)
         self.assertEqual(self.evaluate({'f-select': ['not-a-dict']}), 0)
 
+    def evaluate_enabled(self, steps, answers):
+        # Mirror the production pipeline: the answers are reconciled with the
+        # trigger logic before being scored (see db_create_submission).
+        enabled_answers = submission.db_clear_disabled_answers(steps, answers, False)
+        return submission.db_evaluate_answers_score(self.context, steps, enabled_answers)
+
+    def test_trigger_hidden_field_is_not_scored(self):
+        # A modified client cannot forge the score by selecting the high-score
+        # option of a field the questionnaire keeps hidden: with the gating
+        # option unselected, f-high is disabled and must not be counted.
+        steps = gated_scoring_steps()
+        forged = {'f-gate': [{'value': 'opt-other'}], 'f-high': [{'value': 'opt-high'}]}
+        self.assertEqual(self.evaluate_enabled(steps, forged), 0)
+
+    def test_triggered_field_is_scored(self):
+        # When the gating option is selected the field is enabled and its
+        # high-score option is counted, reaching the high band.
+        steps = gated_scoring_steps()
+        legit = {'f-gate': [{'value': 'opt-gate'}], 'f-high': [{'value': 'opt-high'}]}
+        self.assertEqual(self.evaluate_enabled(steps, legit), 2)
+
 
 def block_submission_steps():
     return [{
@@ -552,6 +655,34 @@ def block_submission_steps():
     }]
 
 
+def gated_block_steps():
+    # f-blocking carries a blocking option but is enabled only when opt-gate is
+    # selected on f-gate.
+    return [{
+        'children': [
+            {
+                'id': 'f-gate',
+                'type': 'selectbox',
+                'triggered_by_options': [],
+                'options': [
+                    {'id': 'opt-gate', 'block_submission': False},
+                    {'id': 'opt-other', 'block_submission': False},
+                ],
+                'children': []
+            },
+            {
+                'id': 'f-blocking',
+                'type': 'selectbox',
+                'triggered_by_options': [{'field': 'f-gate', 'option': 'opt-gate', 'sufficient': True}],
+                'options': [
+                    {'id': 'opt-block', 'block_submission': True},
+                ],
+                'children': []
+            }
+        ]
+    }]
+
+
 class TestBlockSubmissionEvaluation(unittest.TestCase):
     def evaluate(self, answers):
         return submission.db_evaluate_block_submission(block_submission_steps(), answers)
@@ -576,11 +707,103 @@ class TestBlockSubmissionEvaluation(unittest.TestCase):
         self.assertFalse(self.evaluate({'f-select': 'not-a-list'}))
         self.assertFalse(self.evaluate({'f-select': ['not-a-dict']}))
 
+    def evaluate_enabled(self, steps, answers):
+        # Mirror the production pipeline: the blocking screening is evaluated on
+        # the answers reconciled with the trigger logic (see db_validate_answers).
+        enabled_answers = submission.db_clear_disabled_answers(steps, answers, False)
+        return submission.db_evaluate_block_submission(steps, enabled_answers)
+
+    def test_blocking_option_on_disabled_field_does_not_block(self):
+        # A blocking option selected on a field the questionnaire keeps hidden
+        # must not abort the submission, exactly as the client only screens the
+        # fields it actually enables.
+        steps = gated_block_steps()
+        answers = {'f-gate': [{'value': 'opt-other'}], 'f-blocking': [{'value': 'opt-block'}]}
+        self.assertFalse(self.evaluate_enabled(steps, answers))
+
+    def test_blocking_option_on_enabled_field_blocks(self):
+        # When the gating option is selected the field is enabled and its
+        # blocking option aborts the submission.
+        steps = gated_block_steps()
+        answers = {'f-gate': [{'value': 'opt-gate'}], 'f-blocking': [{'value': 'opt-block'}]}
+        self.assertTrue(self.evaluate_enabled(steps, answers))
+
 
 class TestSubmission(helpers.TestHandlerWithPopulatedDB):
     _handler = submission.SubmissionInstance
 
     files_created = 6
+
+    @inlineCallbacks
+    def test_report_created_meanwhile_by_another_submission(self):
+        """
+        The reports created at the same time are serialized: each one takes
+        the progressive following the one of the report created before it
+        """
+        done = []
+
+        def db_write_lock(session):
+            if not done:
+                done.append(True)
+
+                # Another report is created after this one has been validated
+                connection = sqlite3.connect(Settings.db_file_path)
+                connection.execute("UPDATE config SET value = value + 1 WHERE tid = 1 AND var_name = 'counter_submissions'")
+                connection.commit()
+                connection.close()
+
+            orm.db_write_lock(session)
+
+        self.patch(submission, 'db_write_lock', db_write_lock)
+
+        counter = yield orm.tw(models.config.db_get_config_variable, 1, 'counter_submissions')
+
+        yield self.create_submission(None)
+
+        self.assertTrue(done)
+        self.assertEqual((yield orm.tw(models.config.db_get_config_variable, 1, 'counter_submissions')), counter + 2)
+
+        @transact
+        def get_progressives(session):
+            return [x[0] for x in session.query(models.InternalTip.progressive).filter(models.InternalTip.tid == 1)]
+
+        self.assertIn(counter + 2, (yield get_progressives()))
+
+    @inlineCallbacks
+    def test_a_submission_sent_again_while_the_first_is_running_creates_no_other_report(self):
+        """
+        The report of the first request, still running, is created while the
+        repeated one waits for the lock: checked only before the lock, a
+        second report was created
+        """
+        self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
+        handler = self.request(self.submission_desc, role='whistleblower')
+        yield handler.post()
+        report_id = handler.session.user_id
+
+        @transact
+        def count_reports(session):
+            return session.query(models.InternalTip).filter(models.InternalTip.tid == 1).count()
+
+        count = yield count_reports()
+
+        # The repeated request does not see the report before the lock
+        done = []
+        db_is_submitted = submission.db_is_submitted
+
+        def is_submitted(*args):
+            done.append(True)
+            return len(done) > 1 and db_is_submitted(*args)
+
+        self.patch(submission, 'db_is_submitted', is_submitted)
+
+        again = self.request(self.submission_desc, role='whistleblower')
+        again.session = handler.session
+        yield again.post()
+
+        self.assertEqual(done, [True, True])
+        self.assertEqual((yield count_reports()), count)
+        self.assertEqual(handler.session.user_id, report_id)
 
     @inlineCallbacks
     def create_submission(self, request):
@@ -596,11 +819,34 @@ class TestSubmission(helpers.TestHandlerWithPopulatedDB):
         yield handler.post()
 
     @inlineCallbacks
+    def test_a_submission_sent_again_by_the_same_session_creates_no_other_report(self):
+        # The client lost the response to the submission and sends it again,
+        # with the same receipt: refused by the uniqueness of the receipt, it
+        # failed and the whistleblower was left without knowing of the report
+        self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
+        handler = self.request(self.submission_desc, role='whistleblower')
+        yield handler.post()
+        report_id = handler.session.user_id
+
+        @transact
+        def count_reports(session):
+            return session.query(models.InternalTip).filter(models.InternalTip.tid == 1).count()
+
+        count = yield count_reports()
+
+        again = self.request(self.submission_desc, role='whistleblower')
+        again.session = handler.session
+        yield again.post()
+
+        self.assertEqual(handler.session.user_id, report_id)
+        self.assertEqual((yield count_reports()), count)
+
+    @inlineCallbacks
     def test_create_submission_with_no_recipients(self):
         self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
         self.submission_desc['receivers'] = []
         handler = self.request(self.submission_desc, role='whistleblower')
-        self.assertFailure(handler.post(), errors.InputValidationError)
+        yield self.assertFailure(handler.post(), errors.InputValidationError)
 
     @inlineCallbacks
     def test_create_submission_with_recipients_subset_rejected_when_selection_disabled(self):
@@ -619,14 +865,19 @@ class TestSubmission(helpers.TestHandlerWithPopulatedDB):
         yield self.assertFailure(handler.post(), errors.InputValidationError)
 
     @inlineCallbacks
-    def test_create_submission_with_deeply_nested_answers_rejected(self):
+    def test_create_submission_with_deeply_nested_answers_is_pruned(self):
         # A modified client cannot persist answers nested beyond the
         # questionnaire schema: such a report would later exhaust the recursion
-        # limit when an assigned recipient opens or exports it.
+        # limit when an assigned recipient opens or exports it. The schema-driven
+        # traversal drops the nested payload at the first level (the forged field
+        # is not defined there) so the submission succeeds carrying no such data,
+        # without ever recursing to the attacker-controlled depth.
         self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
         self.submission_desc['answers'] = helpers.forge_nested_answers('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+        before = yield self.get_model_count(models.InternalTip)
         handler = self.request(self.submission_desc, role='whistleblower')
-        yield self.assertFailure(handler.post(), errors.InputValidationError)
+        yield handler.post()
+        self.assertEqual((yield self.get_model_count(models.InternalTip)), before + 1)
 
     @inlineCallbacks
     def test_create_submission_must_include_mandatory_recipients_when_selection_allowed(self):
@@ -760,28 +1011,47 @@ class TestSubmission(helpers.TestHandlerWithPopulatedDB):
         self.assertEqual((yield auth.get_auth_type(1, ''))['type'], 'key')
 
     @inlineCallbacks
-    def test_fix_receipt_auth_downgrade_restores_key_mode(self):
+    def test_tenant_holding_both_formats_keeps_access_to_every_report(self):
         if not self.clientside_hashing:
             return
 
         yield self.perform_full_submission_actions()
-        receipt = self.dummySubmission['receipt']
 
         # A legacy-format report switches the tenant to password mode
-        malicious_id = yield inject_legacy_receipt_report(self.dummyContext['id'])
+        yield inject_legacy_receipt_report(self.dummyContext['id'])
         self.assertEqual((yield auth.get_auth_type(1, ''))['type'], 'password')
-        yield self.assertFailure(auth.login_whistleblower(1, receipt, True),
-                                 errors.InvalidAuthentication)
 
-        yield run_fix_receipt_auth_downgrade()
-
-        # The fix restores key mode and access to the existing report
-        self.assertEqual((yield auth.get_auth_type(1, ''))['type'], 'key')
-        session = yield auth.login_whistleblower(1, receipt, True)
-        self.assertTrue(session is not None)
-        self.assertEqual(len((yield get_receipt_hash(malicious_id))), 64)
+        # The client sends the receipt itself and both formats are accessible
+        self.assertTrue((yield auth.login_whistleblower(1, self.dummyReceipt, True)) is not None)
+        self.assertTrue((yield auth.login_whistleblower(1, '1234123412341234', True)) is not None)
 
 
 class TestSubmissionServersideHashing(TestSubmission):
     clientside_hashing = False
     wb_legacy_receipt_seed = True
+
+    @inlineCallbacks
+    def test_the_key_of_the_receipt_is_derived_on_the_thread_of_the_derivations(self):
+        # On the threads of the transactions a row of submissions would hold them all
+        threads = []
+        derive_key = GCE.derive_key
+
+        def record(password, salt):
+            threads.append(threading.current_thread().name)
+            return derive_key(password, salt)
+
+        self.patch(GCE, 'derive_key', staticmethod(record))
+
+        self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
+        self.submission_desc['receipt'] = '1234123412341234'
+        yield self.request(self.submission_desc, role='whistleblower').post()
+        self.assertTrue(threads)
+        self.assertTrue(all('legacy_kdf' in x for x in threads), threads)
+
+        # Beyond the derivations pending the submission waits for its turn,
+        # not to be lost to the logins of others
+        self.patch(auth, 'legacy_kdf_pending', auth.LEGACY_KDF_MAX_PENDING)
+        self.submission_desc = yield self.get_dummy_submission(self.dummyContext['id'])
+        self.submission_desc['receipt'] = '1234123412341235'
+        yield self.request(self.submission_desc, role='whistleblower').post()
+        self.assertEqual(auth.legacy_kdf_pending, auth.LEGACY_KDF_MAX_PENDING)
