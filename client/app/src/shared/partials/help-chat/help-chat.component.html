@@ -1,0 +1,57 @@
+<aside class="rizeon-chat" aria-label="Reporting assistance">
+  @if (isOpen) {
+    <section class="rizeon-chat-window" role="dialog" aria-modal="false" aria-labelledby="rizeon-chat-title">
+      <header class="rizeon-chat-head">
+        <div class="rizeon-chat-brand">
+          <span class="rizeon-chat-mark" aria-hidden="true"><i class="fas fa-comments"></i></span>
+          <div>
+            <h2 id="rizeon-chat-title">Reporting Assistant</h2>
+            <p>Guidance for using this channel</p>
+          </div>
+        </div>
+        <button type="button" class="rizeon-chat-close" aria-label="Close assistant" (click)="isOpen = false">
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </header>
+
+      <div class="rizeon-chat-notice">
+        <i class="fas fa-shield-alt" aria-hidden="true"></i>
+        <span>For your privacy, do not share names, evidence, or details of your concern here.</span>
+      </div>
+
+      <div class="rizeon-chat-thread" aria-live="polite" aria-relevant="additions">
+        @for (message of messages; track $index) {
+          <div class="rizeon-chat-row" [class.from-visitor]="message.role === 'visitor'">
+            @if (message.role === 'assistant') {
+              <span class="rizeon-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            }
+            <p class="rizeon-chat-bubble">{{ message.text }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="rizeon-chat-prompts">
+        <span class="rizeon-chat-prompt-label">COMMON QUESTIONS</span>
+        @for (topic of topics; track topic) {
+          <button type="button" (click)="ask(topic)">{{ topic }}</button>
+        }
+      </div>
+
+      <form class="rizeon-chat-compose" (ngSubmit)="ask(draft)">
+        <label class="visually-hidden" for="rizeon-chat-input">Type a general question</label>
+        <input id="rizeon-chat-input" name="question" [(ngModel)]="draft" maxlength="240"
+               autocomplete="off" placeholder="Type a general question…" />
+        <button type="submit" [disabled]="!draft.trim()" aria-label="Send question">
+          <i class="fas fa-paper-plane" aria-hidden="true"></i>
+        </button>
+      </form>
+      <p class="rizeon-chat-footnote">Automated guidance only. This assistant cannot view, submit, or investigate reports.</p>
+    </section>
+  }
+
+  <button type="button" class="rizeon-chat-launcher" [attr.aria-expanded]="isOpen"
+          aria-controls="rizeon-chat-title" (click)="isOpen = !isOpen">
+    <i class="fas" [class.fa-comments]="!isOpen" [class.fa-times]="isOpen" aria-hidden="true"></i>
+    <span>{{ isOpen ? 'Close' : 'Need help?' }}</span>
+  </button>
+</aside>
