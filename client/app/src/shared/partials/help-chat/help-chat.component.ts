@@ -93,13 +93,16 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
     this.suggestionsOpen = false;
     this.isTyping = true;
     this.shouldScrollToLatest = true;
-    this.pendingTimer = setTimeout(() => {
+    try {
       const response = this.replyTo(value);
       this.messages = [...this.messages, { role: "assistant", text: response }];
+    } catch (_) {
+      this.messages = [...this.messages, { role: "assistant", text: "Sorry, I couldn't prepare an answer just now. Please try asking in a different way. Keep personal or report details out of this chat." }];
+    } finally {
       this.isTyping = false;
       this.pendingTimer = null;
       this.shouldScrollToLatest = true;
-    }, 260);
+    }
   }
 
   onComposerKeydown(event: KeyboardEvent): void {
@@ -107,6 +110,22 @@ export class HelpChatComponent implements AfterViewChecked, OnDestroy {
       event.preventDefault();
       this.ask(this.draft);
     }
+  }
+
+  suggestedFollowups(): string[] {
+    const suggestions: Partial<Record<Intent, string[]>> = {
+      anonymous: ["Can I communicate after submitting?", "How is my information protected?", "How do I start a report?"],
+      privacy: ["Can I report anonymously?", "Who can access a report?", "How do I start a report?"],
+      process: ["Can I report anonymously?", "What happens after submitting?", "Can I add attachments?"],
+      reporting: ["What concerns can I report?", "Can I report anonymously?", "What happens after submitting?"],
+      followup: ["How do I use my receipt?", "Can I add more information?", "How is my information protected?"],
+      evidence: ["What file types can I attach?", "How do I start a report?", "Can I report anonymously?"],
+      scope: ["How do I submit a concern?", "Can I report anonymously?", "What happens after submitting?"],
+      retaliation: ["How is my information protected?", "Can I report anonymously?", "What concerns can I report?"],
+      receipt: ["How can I follow up?", "Can I add more information?", "How is my information protected?"],
+      technical: ["How do I start a report?", "Can I report anonymously?", "How can I follow up?"]
+    };
+    return suggestions[this.lastIntent ?? "greeting"] ?? ["How does reporting work?", "Can I report anonymously?", "What happens after submitting?"];
   }
 
   private replyTo(raw: string): string {
