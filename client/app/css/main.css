@@ -3235,31 +3235,3 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
 @media (prefers-reduced-motion: reduce) {
   #PrivacyBadge.privacy-banner { animation: none; }
 }
-
-/* Place the existing language control in the compact privacy strip. */
-#PrivacyBadge.privacy-banner {
-  display:flex; align-items:center; justify-content:space-between; gap:1rem;
-  min-height:48px; padding:.45rem clamp(.75rem,2.5vw,1.5rem);
-  border:0; border-bottom:1px solid #DCE5E9; border-left:3px solid #FD690B;
-  border-radius:0; background:#F7F9FA; box-shadow:none;
-}
-#PrivacyBadge .privacy-inner { flex:1 1 auto; min-width:0; gap:0; }
-#PrivacyBadge .privacy-title { margin:0 0 .1rem; font-size:.75rem; font-weight:700; }
-#PrivacyBadge .privacy-message { font-size:.73rem; line-height:1.35; }
-#PrivacyBadge .privacy-language-control { flex:0 0 150px; width:150px; }
-#PrivacyBadge #privacy-language-select {
-  display:block; width:100%; min-height:36px; border:1px solid #DCE5E9;
-  border-radius:6px; background:#FFFFFF; color:#004360; font-size:.82rem;
-}
-#PrivacyBadge #privacy-language-select:focus-within { outline:3px solid #FD690B; outline-offset:2px; }
-@media (max-width:520px) {
-  #PrivacyBadge.privacy-banner { gap:.65rem; padding:.45rem .65rem; }
-  #PrivacyBadge .privacy-message { max-width:100%; font-size:.68rem; }
-  #PrivacyBadge .privacy-language-control { flex-basis:112px; width:112px; }
-  #PrivacyBadge #privacy-language-select { min-height:34px; font-size:.75rem; }
-}
-@media (max-width:360px) {
-  #PrivacyBadge .privacy-title { font-size:.68rem; }
-  #PrivacyBadge .privacy-message { font-size:.62rem; }
-  #PrivacyBadge .privacy-language-control { flex-basis:98px; width:98px; }
-}

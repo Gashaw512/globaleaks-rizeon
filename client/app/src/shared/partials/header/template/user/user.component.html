@@ -1,7 +1,4 @@
 <div class="d-flex justify-content-end">
-      </ng-select>
-    </div>
-  }
   @if (utilsService.showUserStatusBox()) {
     <div id="LoginStatusBox">
       @if (!preferences.dataModel.password_change_needed && !preferences.dataModel.require_two_factor) {
@@ -48,7 +45,6 @@
 </div>
 @if (utilsService.showWBLoginBox()) {
   <div id="WhistleblowerLoginBox" class="ms-1 mb-1">
-    <src-receipt ></src-receipt>
+    <src-receipt></src-receipt>
   </div>
 }
-
