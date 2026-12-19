@@ -2510,3 +2510,51 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
     transition: none;
   }
 }
+
+
+/* Official Wegagen SpeakUp identity. */
+#HeaderBox .platform-title {
+  color: #004360;
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+#HeaderBox .platform-subtitle {
+  color: #526873;
+  font-size: .7rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.report-tagline {
+  margin: .45rem auto 0 !important;
+  color: #647A84 !important;
+  font-size: .82rem !important;
+  font-weight: 600;
+  letter-spacing: .01em;
+  line-height: 1.4 !important;
+}
+
+@media (max-width: 767px) {
+  #HeaderBox .platform-title {
+    font-size: .85rem;
+  }
+
+  #HeaderBox .platform-subtitle {
+    max-width: 17rem;
+    font-size: .61rem;
+    line-height: 1.2;
+  }
+
+  .report-tagline {
+    margin-top: .35rem !important;
+    font-size: .76rem !important;
+  }
+}
+
+@media (max-width: 390px) {
+  #HeaderBox .platform-subtitle {
+    font-size: .56rem;
+  }
+}

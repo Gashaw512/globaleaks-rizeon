@@ -1,12 +1,13 @@
 <header id="HeaderBox" class="bank-header">
   <div class="header-container">
     <button type="button" class="brand-area" (click)="appConfig.setHomepage()"
-            [attr.aria-label]="'Wegagen Whistleblowing Platform home' | translate">
+            [attr.aria-label]="'Wegagen SpeakUp home' | translate">
       <span class="logo-box">
         <img class="bank-logo" [alt]="appDataService.projectTitle" src="s/logo" />
       </span>
       <span class="brand-text">
-        <span class="platform-title">{{ 'Whistleblowing Platform' | translate }}</span>
+        <span class="platform-title">{{ 'Wegagen SpeakUp' | translate }}</span>
+        <span class="platform-subtitle">{{ 'Whistleblowing and Ethics Reporting Platform' | translate }}</span>
       </span>
     </button>
     <div id="HeaderBox2" class="header-actions">
