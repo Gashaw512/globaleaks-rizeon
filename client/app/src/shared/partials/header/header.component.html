@@ -1,61 +1,17 @@
-<!-- src/shared/partials/header/header.component.html -->
-
-<!-- src/shared/partials/header/header.component.html -->
-
 <header id="HeaderBox" class="bank-header">
-
   <div class="header-container">
-
-
-    <!-- Branding -->
-    <div class="brand-area"
-         (click)="appConfig.setHomepage()">
-
-
-      <div class="logo-box">
-
-        <img
-          class="bank-logo pointer"
-          [alt]="appDataService.projectTitle"
-          src="s/logo"
-        />
-
-      </div>
-
-
-
-      <div class="brand-text">
-
-
-        <div class="platform-title">
-
-          {{ 'Wegagen Fraud Report Platform' | translate }}
-
-        </div>
-
-
-        <div class="platform-subtitle">
-
-          {{ 'Secure · Confidential · Anonymous Reporting' | translate }}
-
-        </div>
-
-
-      </div>
-
-
-    </div>
-
-
-
-    <!-- User / Language -->
+    <button type="button" class="brand-area" (click)="appConfig.setHomepage()"
+            [attr.aria-label]="'Wegagen Fraud Report Platform home' | translate">
+      <span class="logo-box">
+        <img class="bank-logo" [alt]="appDataService.projectTitle" src="s/logo" />
+      </span>
+      <span class="brand-text">
+        <span class="platform-title">{{ 'Wegagen Fraud Report Platform' | translate }}</span>
+        <span class="platform-subtitle">{{ 'Secure · Confidential · Anonymous Reporting' | translate }}</span>
+      </span>
+    </button>
     <div id="HeaderBox2" class="header-actions">
-
       <views-user id="UserBox"></views-user>
-
     </div>
-
-
   </div>
-
 </header>
