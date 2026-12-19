@@ -1,38 +1,58 @@
-<div id="HomePageBox">
-  @if (appDataService.public.node.presentation) {
-    <span id="Presentation" class="mb-4"><markdown [data]="appDataService.public.node.presentation | stripHtml"></markdown></span>
-  }
-  <div id="WhistleblowerBox" class="d-block mx-auto">
-    @if (appDataService.public.node.disable_submissions || (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor)) {
-      <div id="WhistleblowerSubmitBoxButtonDisabled" class="mt-4">
-        <button class="btn btn-danger disabled">
-          <i class="fas fa-ban"></i>
-          <span id="submissions_disabled">{{'Submissions disabled'|translate}}</span>
-        </button>
-      </div>
-    }
-    @if (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor) {
-      <div class="mt-4">
-        <p class="text-danger">{{'You are connecting to the server without anonymity and this server supports only anonymous submissions'|translate}}</p>
-      </div>
-    }
-    @if (!appDataService.public.node.disable_submissions && (appDataService.public.node.https_whistleblower || appDataService.connection.tor)) {
-      <div id="WhistleblowerSubmitBox" class="mt-4">
-        @if (appDataService.public.node.whistleblowing_question) {
-          <span id="WhistleblowingQuestion"><markdown [data]="appDataService.public.node.whistleblowing_question | stripHtml"></markdown></span>
+<div id="HomePageBox" class="report-homepage">
+  <section class="report-intro" aria-labelledby="report-home-title">
+    <h1 id="report-home-title">{{ 'Your Voice Matters. Speak Up Safely.' | translate }}</h1>
+    <p>{{ 'Report fraud, misconduct, or other concerns through our secure reporting platform. Your information will be handled with care.' | translate }}</p>
+  </section>
+  <div id="WhistleblowerBox" class="report-actions">
+    <section class="report-action-card report-submit-card" aria-labelledby="report-submit-title">
+      <div class="report-card-content">
+        <p class="report-card-kicker">{{ 'Start here' | translate }}</p>
+        <h2 id="report-submit-title">{{ 'Submit a Report' | translate }}</h2>
+        <p class="report-card-description">{{ 'Share a concern about fraud, misconduct, or another matter that needs attention.' | translate }}</p>
+        @if (appDataService.public.node.disable_submissions || (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor)) {
+          <div id="WhistleblowerSubmitBoxButtonDisabled" class="report-status-message" role="status">
+            <i class="fas fa-ban" aria-hidden="true"></i>
+            <span id="submissions_disabled">{{ 'Submissions disabled' | translate }}</span>
+          </div>
         }
-        <button id="WhistleblowingButton" (click)="openSubmission()" class="btn btn-primary">@if (appDataService.public.node.whistleblowing_button) {
-          <span>{{appDataService.public.node.whistleblowing_button|translate}}</span>
-        }</button>
+        @if (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor) {
+          <p class="report-security-warning" role="alert">{{ 'You are connecting to the server without anonymity and this server supports only anonymous submissions' | translate }}</p>
+        }
+        @if (!appDataService.public.node.disable_submissions && (appDataService.public.node.https_whistleblower || appDataService.connection.tor)) {
+          <div id="WhistleblowerSubmitBox" class="report-submit-action">
+            @if (appDataService.public.node.whistleblowing_question) {
+              <div id="WhistleblowingQuestion" class="report-configured-question">
+                <markdown [data]="appDataService.public.node.whistleblowing_question | stripHtml"></markdown>
+              </div>
+            }
+            <button id="WhistleblowingButton" type="button" (click)="openSubmission()" class="btn report-submit-button">
+              @if (appDataService.public.node.whistleblowing_button) {
+                <span>{{ appDataService.public.node.whistleblowing_button | translate }}</span>
+              } @else {
+                <span>{{ 'Submit a Report' | translate }}</span>
+              }
+            </button>
+          </div>
+        }
       </div>
-    }
-    <div>
-      @if (appDataService.public.node.https_whistleblower || appDataService.connection.tor) {
-        <div id="WhistleblowerLoginBox">
-          <src-receipt></src-receipt>
+    </section>
+    @if (appDataService.public.node.https_whistleblower || appDataService.connection.tor) {
+      <section class="report-action-card report-followup-card" aria-labelledby="report-followup-title">
+        <div class="report-card-content">
+          <p class="report-card-kicker">{{ 'Already submitted?' | translate }}</p>
+          <h2 id="report-followup-title">{{ 'View an Existing Report' | translate }}</h2>
+          <p class="report-card-description">{{ 'Enter the receipt code you received when you submitted your report to view its status and messages.' | translate }}</p>
+          <div id="WhistleblowerLoginBox">
+            <src-receipt></src-receipt>
+          </div>
         </div>
-      }
-    </div>
+      </section>
+    }
   </div>
+  @if (appDataService.public.node.presentation) {
+    <section id="Presentation" class="report-presentation" aria-label="{{ 'Additional information' | translate }}">
+      <markdown [data]="appDataService.public.node.presentation | stripHtml"></markdown>
+    </section>
+  }
   <src-help-chat></src-help-chat>
 </div>
