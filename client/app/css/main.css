@@ -2841,3 +2841,304 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
     overflow-wrap: anywhere;
   }
 }
+
+
+/* ==========================================================================
+   SpeakUp landing page — cohesive mockup-led visual system
+   Keep application behavior and upstream components untouched.
+   ========================================================================== */
+:root {
+  --speakup-navy: #004360;
+  --speakup-navy-hover: #00364D;
+  --speakup-orange: #FD690B;
+  --speakup-orange-hover: #E85B08;
+  --speakup-white: #FFFFFF;
+  --speakup-page: #F7F9FA;
+  --speakup-panel: #F1F6F8;
+  --speakup-border: #DCE5E9;
+  --speakup-text: #263C47;
+  --speakup-muted: #5D707A;
+}
+#ContentBox:has(#HomePageBox) {
+  padding: 0;
+  background: var(--speakup-page);
+}
+#HomePageBox.report-homepage {
+  width: min(100%, 1120px);
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: clamp(1.1rem, 3vw, 2rem) clamp(.9rem, 2.5vw, 1.6rem) 1.3rem;
+  color: var(--speakup-text);
+}
+#HeaderBox.bank-header {
+  border-bottom: 1px solid var(--speakup-border);
+  background: var(--speakup-white);
+  box-shadow: none;
+}
+#HeaderBox .header-container {
+  min-height: 68px;
+  gap: 1rem;
+  padding: .55rem clamp(.85rem, 2.5vw, 1.5rem);
+}
+#HeaderBox .brand-area {
+  flex: 0 1 auto;
+  gap: .65rem;
+}
+#HeaderBox .bank-logo {
+  max-width: 116px;
+  max-height: 42px;
+}
+#HeaderBox .platform-title {
+  color: var(--speakup-navy);
+  font-size: 1.02rem;
+  font-weight: 750;
+  line-height: 1.25;
+}
+#HeaderBox .platform-subtitle {
+  color: var(--speakup-muted) !important;
+  font-size: .72rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+#HeaderBox .header-actions {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+#HeaderBox #UserBox,
+#HeaderBox #UserBox > .d-flex {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .65rem;
+  min-width: 0;
+}
+#HeaderBox #LanguagePickerBox {
+  order: 0 !important;
+  width: 105px;
+  min-width: 88px;
+  margin: 0 !important;
+}
+#HeaderBox #language-picker-select {
+  min-height: 36px;
+  border: 1px solid var(--speakup-border);
+  border-radius: 6px;
+  background: var(--speakup-white);
+  color: var(--speakup-navy);
+  font-size: .82rem;
+}
+#HeaderBox #LoginStatusBox {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--speakup-navy);
+}
+#HeaderBox #LoginStatusBox a {
+  display: inline-flex;
+  min-width: 34px;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--speakup-navy);
+}
+#HeaderBox #LoginStatusBox a:hover {
+  background: var(--speakup-panel);
+  color: var(--speakup-navy-hover);
+}
+.report-intro {
+  max-width: none;
+  margin: 0 0 1.2rem;
+  text-align: left;
+}
+.report-bank-label {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: .65rem;
+  padding: .28rem .62rem;
+  border: 1px solid #E5E9EC;
+  border-radius: 999px;
+  background: #EDF1F3;
+  color: #4C626D;
+  font-size: .7rem;
+  font-weight: 750;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.report-intro h1 {
+  margin: 0 0 .4rem;
+  color: var(--speakup-navy);
+  font-size: clamp(1.65rem, 3vw, 2.15rem);
+  font-weight: 750;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.report-intro p {
+  margin: 0;
+  color: var(--speakup-muted);
+  font-size: .95rem;
+  line-height: 1.5;
+}
+.report-actions {
+  gap: .85rem;
+}
+.report-action-card {
+  min-height: 0;
+  padding: clamp(1rem, 2vw, 1.25rem);
+  border: 1px solid var(--speakup-border);
+  border-radius: 9px;
+  background: var(--speakup-white);
+  box-shadow: 0 2px 7px rgba(0, 67, 96, .035);
+}
+.report-submit-card {
+  border-top: 0;
+  background: var(--speakup-panel);
+}
+.report-followup-card {
+  border-top: 0;
+  background: var(--speakup-white);
+}
+.report-action-card h2 {
+  margin: 0 0 .45rem;
+  color: #172B34;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.report-card-description {
+  margin: 0 0 .8rem;
+  color: var(--speakup-muted);
+  font-size: .85rem;
+  line-height: 1.5;
+}
+.report-submit-action {
+  margin-top: .65rem;
+  padding-top: 0;
+}
+.report-submit-button,
+#WhistleblowerLoginBox .report-button {
+  min-height: 46px;
+  border: 1px solid var(--speakup-navy) !important;
+  border-radius: 6px !important;
+  background: var(--speakup-navy) !important;
+  color: var(--speakup-white) !important;
+  font-weight: 700;
+  box-shadow: none !important;
+}
+.report-submit-button:hover:not(:disabled),
+.report-submit-button:active:not(:disabled) {
+  border-color: var(--speakup-navy-hover) !important;
+  background: var(--speakup-navy-hover) !important;
+}
+#WhistleblowerLoginBox .report-button {
+  border-color: var(--speakup-orange) !important;
+  background: var(--speakup-orange) !important;
+}
+#WhistleblowerLoginBox .report-button:hover:not(:disabled),
+#WhistleblowerLoginBox .report-button:active:not(:disabled) {
+  border-color: var(--speakup-orange-hover) !important;
+  background: var(--speakup-orange-hover) !important;
+}
+.report-submit-button:focus-visible,
+#WhistleblowerLoginBox .report-button:focus-visible,
+#WhistleblowerLoginBox .report-input:focus-visible,
+#HeaderBox #language-picker-select:focus-visible {
+  outline: 3px solid var(--speakup-orange) !important;
+  outline-offset: 2px;
+}
+#WhistleblowerLoginBox .report-input {
+  min-height: 46px;
+  border: 1px solid #C8D5DB !important;
+  border-radius: 6px !important;
+  background: var(--speakup-white) !important;
+  color: var(--speakup-text) !important;
+  font-size: .88rem;
+}
+#WhistleblowerLoginBox .report-input::placeholder {
+  color: #8998A0;
+}
+.report-home-footer {
+  margin-top: 1rem;
+  color: var(--speakup-muted);
+  font-size: .74rem;
+  line-height: 1.4;
+  text-align: center;
+}
+.report-status-message,
+.report-security-warning,
+.report-error {
+  border-radius: 6px;
+}
+@media (max-width: 767px) {
+  #HeaderBox .header-container {
+    min-height: 60px;
+    gap: .45rem;
+    padding: .4rem .6rem;
+  }
+  #HeaderBox .brand-area {
+    gap: .4rem;
+  }
+  #HeaderBox .bank-logo {
+    max-width: 74px;
+    max-height: 35px;
+  }
+  #HeaderBox .platform-title {
+    font-size: .8rem;
+  }
+  #HeaderBox .platform-subtitle {
+    max-width: 12.5rem;
+    font-size: .57rem;
+  }
+  #HeaderBox .header-actions {
+    max-width: 48%;
+  }
+  #HeaderBox #UserBox > .d-flex {
+    gap: .35rem;
+  }
+  #HeaderBox #LanguagePickerBox {
+    width: 84px;
+    min-width: 74px;
+  }
+  #HeaderBox #language-picker-select {
+    min-height: 34px;
+    font-size: .75rem;
+  }
+  .report-intro {
+    margin-bottom: 1rem;
+  }
+  .report-bank-label {
+    margin-bottom: .5rem;
+  }
+  .report-action-card {
+    padding: 1rem;
+  }
+  .report-card-description {
+    margin-bottom: .7rem;
+  }
+  .report-submit-button,
+  #WhistleblowerLoginBox .report-button {
+    width: 100%;
+  }
+  .report-home-footer {
+    margin-top: .8rem;
+  }
+}
+@media (max-width: 360px) {
+  #HeaderBox .brand-area {
+    gap: .3rem;
+  }
+  #HeaderBox .bank-logo {
+    max-width: 62px;
+  }
+  #HeaderBox .platform-title {
+    font-size: .74rem;
+  }
+  #HeaderBox .platform-subtitle {
+    font-size: .53rem;
+  }
+  #HeaderBox #LanguagePickerBox {
+    width: 70px;
+    min-width: 66px;
+  }
+}
