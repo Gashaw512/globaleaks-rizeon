@@ -1,0 +1,94 @@
+<aside class="reporting-chat" aria-label="Reporting assistant">
+  <button type="button" class="reporting-chat-launcher" [attr.aria-expanded]="isOpen"
+          aria-controls="reporting-chat-window" (click)="isOpen ? closeChat() : openChat()">
+    <i class="fas" [class.fa-comments]="!isOpen" [class.fa-times]="isOpen" aria-hidden="true"></i>
+    <span>{{ isOpen ? 'Close assistant' : 'Need help?' }}</span>
+  </button>
+
+  @if (isOpen) {
+    <section id="reporting-chat-window" class="reporting-chat-window" role="dialog" aria-modal="false" aria-labelledby="reporting-chat-title">
+      <header class="reporting-chat-head">
+        <div class="reporting-chat-brand">
+          <span class="reporting-chat-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+          <div class="reporting-chat-heading">
+            <h2 id="reporting-chat-title">Reporting Assistant</h2>
+            <p><span class="reporting-chat-status-dot" aria-hidden="true"></span> Here to guide you through the reporting process</p>
+          </div>
+        </div>
+        <div class="reporting-chat-head-actions">
+          <button type="button" class="reporting-chat-new" (click)="confirmFresh = !confirmFresh" [attr.aria-label]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'" [attr.title]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'">
+            <i class="fas" [class.fa-rotate-left]="!confirmFresh" [class.fa-times]="confirmFresh" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="reporting-chat-close" aria-label="Close assistant" (click)="closeChat()">
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="reporting-chat-notice" role="note">
+        <i class="fas fa-shield-alt" aria-hidden="true"></i>
+        <span>General guidance only. This chat is not a confidential report submission. Please don't enter names, passwords, evidence, or details of a specific concern.</span>
+      </div>
+
+      @if (confirmFresh) {
+        <div class="reporting-chat-confirm" role="group" aria-label="Clear conversation confirmation">
+          <span>Start a new conversation? Your messages in this open chat will be cleared.</span>
+          <button type="button" class="reporting-chat-confirm-clear" (click)="startFresh()">Start new chat</button>
+          <button type="button" class="reporting-chat-confirm-cancel" (click)="confirmFresh = false">Keep conversation</button>
+        </div>
+      }
+
+      <div #messageThread class="reporting-chat-thread" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation messages">
+        @for (message of messages; track $index) {
+          <div class="reporting-chat-row" [class.from-visitor]="message.role === 'visitor'">
+            @if (message.role === 'assistant') {
+              <span class="reporting-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            }
+            <div class="reporting-chat-message">
+              <span class="reporting-chat-sender">{{ message.role === 'visitor' ? 'You' : 'Reporting Assistant' }}</span>
+              <p class="reporting-chat-bubble">{{ message.text }}</p>
+            </div>
+          </div>
+        }
+        @if (isTyping) {
+          <div class="reporting-chat-row" aria-label="Assistant is preparing a response">
+            <span class="reporting-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            <div class="reporting-chat-message">
+              <span class="reporting-chat-sender">Reporting Assistant</span>
+              <div class="reporting-chat-typing" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="visually-hidden">Assistant is preparing a response</span>
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (messages.length === 1) {
+        <div class="reporting-chat-welcome-prompts" aria-label="Suggested questions">
+          <p>What would you like to know?</p>
+          <div class="reporting-chat-prompts">
+            @for (topic of topics; track topic) {
+              <button type="button" [disabled]="isTyping" (click)="ask(topic)">{{ topic }} <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></button>
+            }
+          </div>
+        </div>
+      } @else if (!isTyping) {
+        <div class="reporting-chat-followups" aria-label="Suggested follow-up questions">
+          @for (topic of suggestedFollowups(); track topic) {
+            <button type="button" [disabled]="isTyping" (click)="ask(topic)">{{ topic }}</button>
+          }
+        </div>
+      }
+
+      <form class="reporting-chat-compose" (ngSubmit)="ask(draft)">
+        <label class="visually-hidden" for="reporting-chat-input">Ask a question about the reporting process</label>
+        <textarea id="reporting-chat-input" name="question" [(ngModel)]="draft"
+                  maxlength="1000" rows="1" autocomplete="off"
+                  placeholder="Ask me anything about the reporting process..." [disabled]="isTyping"
+                  (keydown)="onComposerKeydown($event)"></textarea>
+        <button type="submit" [disabled]="!draft.trim() || isTyping" aria-label="Send message">
+          <i class="fas fa-paper-plane" aria-hidden="true"></i>
+        </button>
+      </form>
+    </section>
+  }
+</aside>
