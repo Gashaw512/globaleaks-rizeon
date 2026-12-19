@@ -41,45 +41,13 @@
 
 
 <div class="report-access-card">
-
-  <div class="report-access-header">
-
-    <div class="report-access-icon">
-      <i class="fas fa-file-shield"></i>
-    </div>
-
-    <h5 class="report-access-title">
-      {{ 'Check Your Report Status' | translate }}
-    </h5>
-
-    <p class="report-access-subtitle">
-      {{ 'Enter your receipt code to securely access updates and communications related to your report.' | translate }}
-    </p>
-
-  </div>
-
-
-  <form id="WhistleblowerLoginForm"
-        autocomplete="off"
-        novalidate>
-
-    <label
-      id="WhistleblowerLoginQuestion"
-      class="report-label"
-      for="receipt-input">
-
+  <form id="WhistleblowerLoginForm" autocomplete="off" novalidate>
+    <label id="WhistleblowerLoginQuestion" class="visually-hidden" for="receipt-input">
       {{ 'Receipt Code' | translate }}
-
     </label>
 
-
     <div class="input-group report-input-group">
-
-      <input
-        class="d-none"
-        type="password"
-        name="disable-autocomplete" />
-
+      <input class="d-none" type="password" name="disable-autocomplete" />
       <input
         [autocomplete]="'off'"
         #receiptinput="ngModel"
@@ -92,9 +60,9 @@
         maxlength="19"
         size="19"
         customReceiptValidator
-        placeholder="{{ 'Enter receipt code' | translate }}"
+        placeholder="{{ 'Receipt code' | translate }}"
+        aria-describedby="WhistleblowerLoginQuestion"
       />
-
 
       <button
         [disabled]="formattedReceipt.length < 16 ||
@@ -104,26 +72,16 @@
         id="ReceiptButton"
         class="btn report-button"
         type="submit">
-
-       <i class="fas fa-search"></i>
-
+        <i class="fas fa-search" aria-hidden="true"></i>
         {{ 'View Report' | translate }}
-
       </button>
-
     </div>
-
   </form>
 
-
   @if (appDataService.errorCodes.code === 9) {
-    <div class="report-error">
-
-      <i class="fas fa-circle-exclamation"></i>
-
+    <div class="report-error" role="alert">
+      <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
       {{ 'The access code is either invalid or the report has expired.' | translate }}
-
     </div>
   }
-
 </div>

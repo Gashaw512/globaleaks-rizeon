@@ -2775,3 +2775,69 @@ body .dropdown-visible>div.multiselect-dropdown>div>span.dropdown-btn {
     transform: none;
   }
 }
+
+
+/* Reference mockup alignment and receipt form mobile sizing fix. */
+.report-action-card {
+  background: #FFFFFF;
+  border-top: 1px solid #DCE5E9;
+}
+.report-submit-card {
+  background: #F1F6F8;
+}
+.report-action-card h2 {
+  color: #22313A;
+}
+.report-input-group {
+  width: 100%;
+  align-items: stretch;
+}
+#WhistleblowerLoginBox .report-input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 100%;
+  height: auto;
+  text-align: left;
+  font-size: .9rem;
+}
+#WhistleblowerLoginBox .report-button {
+  background: #FD690B !important;
+  border-color: #FD690B !important;
+  color: #FFFFFF !important;
+}
+#WhistleblowerLoginBox .report-button:hover:not(:disabled),
+#WhistleblowerLoginBox .report-button:active:not(:disabled),
+#WhistleblowerLoginBox .report-button:focus-visible {
+  background: #E85B08 !important;
+  border-color: #E85B08 !important;
+  color: #FFFFFF !important;
+}
+@media (max-width: 520px) {
+  #WhistleblowerLoginBox form,
+  #WhistleblowerLoginBox .report-access-card,
+  #WhistleblowerLoginBox .report-input-group {
+    box-sizing: border-box;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #WhistleblowerLoginBox .report-input,
+  #WhistleblowerLoginBox .report-button {
+    box-sizing: border-box;
+    display: flex;
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100%;
+    flex: 0 0 auto;
+    min-height: 48px;
+    margin: 0;
+  }
+  #WhistleblowerLoginBox .report-button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
