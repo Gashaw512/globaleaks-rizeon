@@ -1,61 +1,61 @@
-<aside class="rizeon-chat" aria-label="RizeON reporting assistant">
-  <button type="button" class="rizeon-chat-launcher" [attr.aria-expanded]="isOpen"
-          aria-controls="rizeon-chat-window" (click)="isOpen ? closeChat() : openChat()">
+<aside class="reporting-chat" aria-label="Reporting assistant">
+  <button type="button" class="reporting-chat-launcher" [attr.aria-expanded]="isOpen"
+          aria-controls="reporting-chat-window" (click)="isOpen ? closeChat() : openChat()">
     <i class="fas" [class.fa-comments]="!isOpen" [class.fa-times]="isOpen" aria-hidden="true"></i>
     <span>{{ isOpen ? 'Close assistant' : 'Need help?' }}</span>
   </button>
 
   @if (isOpen) {
-    <section id="rizeon-chat-window" class="rizeon-chat-window" role="dialog" aria-modal="false" aria-labelledby="rizeon-chat-title">
-      <header class="rizeon-chat-head">
-        <div class="rizeon-chat-brand">
-          <span class="rizeon-chat-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
-          <div class="rizeon-chat-heading">
-            <h2 id="rizeon-chat-title">RizeON Assistant</h2>
-            <p><span class="rizeon-chat-status-dot" aria-hidden="true"></span> Here to guide you through the reporting process</p>
+    <section id="reporting-chat-window" class="reporting-chat-window" role="dialog" aria-modal="false" aria-labelledby="reporting-chat-title">
+      <header class="reporting-chat-head">
+        <div class="reporting-chat-brand">
+          <span class="reporting-chat-mark" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+          <div class="reporting-chat-heading">
+            <h2 id="reporting-chat-title">Reporting Assistant</h2>
+            <p><span class="reporting-chat-status-dot" aria-hidden="true"></span> Here to guide you through the reporting process</p>
           </div>
         </div>
-        <div class="rizeon-chat-head-actions">
-          <button type="button" class="rizeon-chat-new" (click)="confirmFresh = !confirmFresh" [attr.aria-label]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'" [attr.title]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'">
+        <div class="reporting-chat-head-actions">
+          <button type="button" class="reporting-chat-new" (click)="confirmFresh = !confirmFresh" [attr.aria-label]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'" [attr.title]="confirmFresh ? 'Cancel new conversation' : 'Start a new conversation'">
             <i class="fas" [class.fa-rotate-left]="!confirmFresh" [class.fa-times]="confirmFresh" aria-hidden="true"></i>
           </button>
-          <button type="button" class="rizeon-chat-close" aria-label="Close assistant" (click)="closeChat()">
+          <button type="button" class="reporting-chat-close" aria-label="Close assistant" (click)="closeChat()">
             <i class="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
       </header>
 
-      <div class="rizeon-chat-notice" role="note">
+      <div class="reporting-chat-notice" role="note">
         <i class="fas fa-shield-alt" aria-hidden="true"></i>
         <span>General guidance only. This chat is not a confidential report submission. Please don't enter names, passwords, evidence, or details of a specific concern.</span>
       </div>
 
       @if (confirmFresh) {
-        <div class="rizeon-chat-confirm" role="group" aria-label="Clear conversation confirmation">
+        <div class="reporting-chat-confirm" role="group" aria-label="Clear conversation confirmation">
           <span>Start a new conversation? Your messages in this open chat will be cleared.</span>
-          <button type="button" class="rizeon-chat-confirm-clear" (click)="startFresh()">Start new chat</button>
-          <button type="button" class="rizeon-chat-confirm-cancel" (click)="confirmFresh = false">Keep conversation</button>
+          <button type="button" class="reporting-chat-confirm-clear" (click)="startFresh()">Start new chat</button>
+          <button type="button" class="reporting-chat-confirm-cancel" (click)="confirmFresh = false">Keep conversation</button>
         </div>
       }
 
-      <div #messageThread class="rizeon-chat-thread" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation messages">
+      <div #messageThread class="reporting-chat-thread" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation messages">
         @for (message of messages; track $index) {
-          <div class="rizeon-chat-row" [class.from-visitor]="message.role === 'visitor'">
+          <div class="reporting-chat-row" [class.from-visitor]="message.role === 'visitor'">
             @if (message.role === 'assistant') {
-              <span class="rizeon-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+              <span class="reporting-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
             }
-            <div class="rizeon-chat-message">
-              <span class="rizeon-chat-sender">{{ message.role === 'visitor' ? 'You' : 'RizeON Assistant' }}</span>
-              <p class="rizeon-chat-bubble">{{ message.text }}</p>
+            <div class="reporting-chat-message">
+              <span class="reporting-chat-sender">{{ message.role === 'visitor' ? 'You' : 'Reporting Assistant' }}</span>
+              <p class="reporting-chat-bubble">{{ message.text }}</p>
             </div>
           </div>
         }
         @if (isTyping) {
-          <div class="rizeon-chat-row" aria-label="Assistant is preparing a response">
-            <span class="rizeon-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
-            <div class="rizeon-chat-message">
-              <span class="rizeon-chat-sender">RizeON Assistant</span>
-              <div class="rizeon-chat-typing" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="reporting-chat-row" aria-label="Assistant is preparing a response">
+            <span class="reporting-chat-avatar" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+            <div class="reporting-chat-message">
+              <span class="reporting-chat-sender">Reporting Assistant</span>
+              <div class="reporting-chat-typing" aria-hidden="true"><span></span><span></span><span></span></div>
               <span class="visually-hidden">Assistant is preparing a response</span>
             </div>
           </div>
@@ -63,25 +63,25 @@
       </div>
 
       @if (messages.length === 1) {
-        <div class="rizeon-chat-welcome-prompts" aria-label="Suggested questions">
+        <div class="reporting-chat-welcome-prompts" aria-label="Suggested questions">
           <p>What would you like to know?</p>
-          <div class="rizeon-chat-prompts">
+          <div class="reporting-chat-prompts">
             @for (topic of topics; track topic) {
               <button type="button" [disabled]="isTyping" (click)="ask(topic)">{{ topic }} <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></button>
             }
           </div>
         </div>
       } @else if (!isTyping) {
-        <div class="rizeon-chat-followups" aria-label="Suggested follow-up questions">
+        <div class="reporting-chat-followups" aria-label="Suggested follow-up questions">
           @for (topic of suggestedFollowups(); track topic) {
             <button type="button" [disabled]="isTyping" (click)="ask(topic)">{{ topic }}</button>
           }
         </div>
       }
 
-      <form class="rizeon-chat-compose" (ngSubmit)="ask(draft)">
-        <label class="visually-hidden" for="rizeon-chat-input">Ask a question about the reporting process</label>
-        <textarea id="rizeon-chat-input" name="question" [(ngModel)]="draft"
+      <form class="reporting-chat-compose" (ngSubmit)="ask(draft)">
+        <label class="visually-hidden" for="reporting-chat-input">Ask a question about the reporting process</label>
+        <textarea id="reporting-chat-input" name="question" [(ngModel)]="draft"
                   maxlength="1000" rows="1" autocomplete="off"
                   placeholder="Ask me anything about the reporting process..." [disabled]="isTyping"
                   (keydown)="onComposerKeydown($event)"></textarea>
