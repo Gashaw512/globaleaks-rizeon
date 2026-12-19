@@ -1,120 +1,21 @@
-<!-- @if (!appDataService.connection.tor) {
-  <div>
-    <div id="PrivacyBadge">
-      @if (!appDataService.public.node.enable_custom_privacy_badge) {
-        <div>
-          <div id="PrivacyBadgeTextBox">
-            <span class="badge badge-warning-custom text-bg-warning">
-              <i class="fas fa-circle-exclamation"></i>
-              <span>{{'Warning'|translate}}</span>
-            </span>
-            <div>
-              <div id="PrivacyBadgeText">{{'You are strongly advised to visit this site using the app called Tor Browser, that protects your identity.'|translate}}</div>
-            </div>
-            <div>
-              <a class="btn btn-sm btn-secondary" href="https://www.torproject.org/download/" target="_blank">
-                <i class="fas fa-download"></i><span>{{'Download the Tor Browser'|translate}}</span>
-              </a>
-            </div>
-            @if (appDataService.public.node.onionservice) {
-              <div>
-                <span>
-                  {{'Then, copy and paste the following address into the Tor Browser:'|translate}}
-                </span>
-                <span (click)="utilsService.copyToClipboard(appDataService.public.node.onionservice); utilsService.stopPropagation($event)" class="onion-address" ngbTooltip="{{'Copy to clipboard' | translate}}">{{appDataService.public.node.onionservice}}</span>
-              </div>
-            }
-          </div>
-        </div>
-      }
-      <div class="d-none"></div>
-      @if (appDataService.public.node.enable_custom_privacy_badge) {
-        <div>
-          <div id="PrivacyBoxTextBox">
-            <markdown id="PrivacyBadgeCustomText" [data]="markdown | stripHtml" class="variable-binding"></markdown>
-          </div>
-        </div>
-
-        <div class="d-none"></div>
-      }
-    </div>
-  </div>
-} -->
-
-@if (!appDataService.connection.tor) {
-
 <div id="PrivacyBadge" class="privacy-banner">
-
-
-  <div class="privacy-glow"></div>
-
-
-  <div class="privacy-inner">
-
-
-    <!-- Security Logo -->
-    <div class="privacy-icon-wrapper">
-
-      <div class="privacy-icon">
-
-        <i class="fas fa-shield-halved"></i>
-
+  @if (!appDataService.connection.tor) {
+    <div class="privacy-inner">
+      <div class="privacy-content">
+        <div class="privacy-title">{{ 'Report With Confidence' | translate }}</div>
+        <div class="privacy-message">{{ 'A trusted channel to report concerns safely, confidentially, and responsibly.' | translate }}</div>
       </div>
-
     </div>
-
-
-
-    <!-- Content -->
-
-    <div class="privacy-content">
-
-
-      <div class="privacy-title">
-
-        {{ 'Report With Confidence' | translate }}
-
-      </div>
-
-
-
-      <div class="privacy-message">
-
-        {{ 'A trusted channel to report concerns safely, confidentially, and responsibly.' | translate }}
-
-      </div>
-
-
-
-      <div class="privacy-points">
-
-
-        <span>
-          <i class="fas fa-lock"></i>
-          {{ 'Protected' | translate }}
-        </span>
-
-
-        <span>
-          <i class="fas fa-user-secret"></i>
-          {{ 'Confidential' | translate }}
-        </span>
-
-
-        <span>
-          <i class="fas fa-scale-balanced"></i>
-          {{ 'Integrity First' | translate }}
-        </span>
-
-
-      </div>
-
-
+  }
+  @if (appDataService.public.node.languages_enabled.length > 1) {
+    <div class="privacy-language-control">
+      <label id="privacy-language-label" for="privacy-language-select" class="visually-hidden">{{ 'Select your language' | translate }}</label>
+      <ng-select id="privacy-language-select" [clearable]="false" [ngModel]="translationService.language"
+        (ngModelChange)="onChangeLanguage($event)" [ariaLabel]="'Select your language' | translate">
+        @for (lang of appDataService.languages_enabled_selector | orderBy: 'native'; track lang) {
+          <ng-option [value]="lang.code"><span [attr.data-cy]="lang.code">{{lang.native}}</span></ng-option>
+        }
+      </ng-select>
     </div>
-
-
-  </div>
-
+  }
 </div>
-
-}
