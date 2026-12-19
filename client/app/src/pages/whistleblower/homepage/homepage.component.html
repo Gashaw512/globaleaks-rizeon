@@ -1,15 +1,14 @@
 <div id="HomePageBox" class="report-homepage">
   <section class="report-intro" aria-labelledby="report-home-title">
-    <span class="report-bank-label">{{ 'Wegagen Bank' | translate }}</span>
     <h1 id="report-home-title">{{ 'Report a Concern' | translate }}</h1>
-    <p>{{ 'Report fraud or misconduct. You can also check an existing report.' | translate }}</p>
+    <p>{{ 'Report a concern or check an existing report.' | translate }}</p>
   </section>
 
   <div id="WhistleblowerBox" class="report-actions">
     <section class="report-action-card report-submit-card" aria-labelledby="report-submit-title">
       <div class="report-card-content">
         <h2 id="report-submit-title">{{ 'Submit a Report' | translate }}</h2>
-        <p class="report-card-description">{{ 'Have you seen something wrong? Tell us about it.' | translate }}</p>
+        <p class="report-card-description">{{ 'Report fraud or misconduct.' | translate }}</p>
 
         @if (appDataService.public.node.disable_submissions || (!appDataService.public.node.https_whistleblower && !appDataService.connection.tor)) {
           <div id="WhistleblowerSubmitBoxButtonDisabled" class="report-status-message" role="status">
@@ -45,7 +44,7 @@
       <section class="report-action-card report-followup-card" aria-labelledby="report-followup-title">
         <div class="report-card-content">
           <h2 id="report-followup-title">{{ 'Check Your Report' | translate }}</h2>
-          <p class="report-card-description">{{ 'Already reported something? Enter your receipt code to see updates.' | translate }}</p>
+          <p class="report-card-description">{{ 'Enter your receipt code for updates.' | translate }}</p>
           <div id="WhistleblowerLoginBox">
             <src-receipt></src-receipt>
           </div>
@@ -60,6 +59,5 @@
     </section>
   }
 
-  <footer class="report-home-footer">{{ 'Your Voice. Our Commitment to Integrity.' | translate }}</footer>
   <src-help-chat></src-help-chat>
 </div>
