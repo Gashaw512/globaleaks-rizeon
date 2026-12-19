@@ -3,6 +3,7 @@ describe("RizeON reporting assistant", () => {
     cy.visit("/#/");
     cy.get(".rizeon-chat-launcher").should("be.visible").click();
     cy.get("#rizeon-chat-window").should("be.visible");
+    cy.get(".rizeon-chat-welcome-prompts").should("be.visible");
   });
 
   it("shows the visitor question and assistant answer as separate messages", () => {
@@ -11,6 +12,14 @@ describe("RizeON reporting assistant", () => {
     cy.get(".rizeon-chat-compose button[type='submit']").click();
     cy.get(".rizeon-chat-row.from-visitor .rizeon-chat-bubble").last().should("contain.text", question);
     cy.get(".rizeon-chat-row:not(.from-visitor) .rizeon-chat-bubble").last().should("contain.text", "identity");
+  });
+
+  it("turns a welcome suggestion into a visible visitor message", () => {
+    const starter = "Can I report anonymously?";
+    cy.get(".rizeon-chat-welcome-prompts button").contains(starter).click();
+    cy.get(".rizeon-chat-row.from-visitor .rizeon-chat-bubble").should("contain.text", starter);
+    cy.get(".rizeon-chat-row:not(.from-visitor) .rizeon-chat-bubble").should("have.length.at.least", 2);
+    cy.get(".rizeon-chat-welcome-prompts").should("not.exist");
   });
 
   it("preserves consecutive exchanges in the chat history", () => {
@@ -24,7 +33,7 @@ describe("RizeON reporting assistant", () => {
   it("requires confirmation before clearing the conversation", () => {
     cy.get("#rizeon-chat-input").type("Hello{enter}");
     cy.get(".rizeon-chat-new").click();
-    cy.get(".rizeon-chat-confirm").should("be.visible").contains("Start over?");
+    cy.get(".rizeon-chat-confirm").should("be.visible").contains("Start a new conversation?");
     cy.get(".rizeon-chat-confirm-cancel").click();
     cy.get(".rizeon-chat-confirm").should("not.exist");
     cy.get(".rizeon-chat-new").click();
