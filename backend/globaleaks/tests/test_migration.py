@@ -6,8 +6,10 @@ for each version one an empty and a populated db must be sessiond in directories
  - db/populated
 """
 import os
+import json
 import shutil
 import sqlite3
+from types import SimpleNamespace
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -20,6 +22,8 @@ from globaleaks.jobs.delivery import get_files_to_deliver
 from globaleaks.models import Base
 from globaleaks.settings import Settings
 from globaleaks.tests import helpers
+from globaleaks.db.migrations.update_71 import MigrationScript as InvestigationDataMigration
+from globaleaks.utils.crypto import GCE
 
 
 class TestMigrationRoutines(unittest.TestCase):
@@ -85,6 +89,27 @@ class TestMigrationRoutines(unittest.TestCase):
         self.assertIn(('internaltip_id',), unique_columns)
         disclosure_schema = self._execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='investigationdisclosure'")[0][0]
         self.assertIn('UNIQUE (investigation_id)', disclosure_schema)
+
+
+class TestInvestigationDataMigration(unittest.TestCase):
+    def test_legacy_case_text_is_encrypted_for_the_authorized_account(self):
+        migration = InvestigationDataMigration.__new__(InvestigationDataMigration)
+        receiver = SimpleNamespace(id='receiver-id', crypto_pub_key=helpers.USER_PUB_KEY)
+
+        value = migration._encrypt('Confidential investigation finding', [receiver], 'findings')
+
+        self.assertNotIn('Confidential investigation finding', value)
+        envelope = json.loads(value[len('GCE1:'):])
+        self.assertEqual(envelope['__kind'], 'findings')
+        plaintext = GCE.content_decrypt_b64(helpers.USER_PRV_KEY, envelope['recipients']['receiver-id'])
+        self.assertEqual(plaintext.decode(), 'Confidential investigation finding')
+
+    def test_legacy_case_text_migration_fails_closed_without_a_user_key(self):
+        migration = InvestigationDataMigration.__new__(InvestigationDataMigration)
+        receiver = SimpleNamespace(id='receiver-id', crypto_pub_key='')
+
+        with self.assertRaises(RuntimeError):
+            migration._encrypt('Confidential investigation finding', [receiver], 'findings')
 
 
 def test(path, version):

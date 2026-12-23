@@ -27,8 +27,7 @@
             <select id="investigation-status" class="form-select mb-2" [(ngModel)]="selected.status">
               <option value="assigned">{{ 'Assigned' | translate }}</option>
               <option value="in_progress">{{ 'In progress' | translate }}</option>
-              <option value="awaiting_review">{{ 'Awaiting review' | translate }}</option>
-              <option value="completed">{{ 'Completed' | translate }}</option>
+              <option value="awaiting_review">{{ 'Submit findings for receiver review' | translate }}</option>
             </select>
             <label for="investigation-findings" class="form-label">{{ 'Findings' | translate }}</label>
             <textarea id="investigation-findings" class="form-control mb-2" rows="5" [(ngModel)]="selected.findings"></textarea>
@@ -41,6 +40,18 @@
             <label for="investigation-note" class="form-label">{{ 'Add note' | translate }}</label>
             <textarea id="investigation-note" class="form-control mb-2" [(ngModel)]="note"></textarea>
             <button class="btn btn-outline-primary" [disabled]="!note.trim()" (click)="addNote()">{{ 'Add note' | translate }}</button>
+            <hr>
+            <h3 class="h6">{{ 'Internal case conversation' | translate }}</h3>
+            <div aria-live="polite">
+              @for (message of selected.messages; track message.creation_date) {
+                <p class="border rounded p-2 text-break"><small>{{ message.author_id === selected.investigator_id ? ('Investigator' | translate) : ('Receiver' | translate) }}</small><br>{{ message.content }}</p>
+              } @empty {
+                <p class="text-muted">{{ 'No internal messages yet.' | translate }}</p>
+              }
+            </div>
+            <label for="investigation-question" class="form-label">{{ 'Question for receiver' | translate }}</label>
+            <textarea id="investigation-question" class="form-control mb-2" [(ngModel)]="messageDraft" rows="3"></textarea>
+            <button type="button" class="btn btn-outline-primary" [disabled]="!messageDraft.trim()" (click)="sendQuestion()">{{ 'Send to receiver' | translate }}</button>
           </div>
         </section>
       }

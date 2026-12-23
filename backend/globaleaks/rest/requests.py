@@ -192,6 +192,15 @@ InvestigationNoteDesc = {
     'content': str
 }
 
+InvestigationMessageDesc = {
+    'content': str
+}
+
+InvestigationReviewDesc = {
+    'action': str,
+    'comment': str
+}
+
 InsertedReportDesc = {
     'context_id': uuid_regexp,
     'answers': dict,

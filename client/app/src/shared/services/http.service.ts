@@ -353,6 +353,14 @@ export class HttpService {
     return this.httpClient.put<any>(`api/recipient/investigations/${id}/disclosure`, data);
   }
 
+  reviewInvestigation(id: string, action: string, comment: string): Observable<any> {
+    return this.httpClient.put<any>(`api/recipient/investigations/${id}/review`, {action, comment});
+  }
+
+  sendReceiverInvestigationMessage(id: string, content: string): Observable<any> {
+    return this.httpClient.post<any>(`api/recipient/investigations/${id}/messages`, {content});
+  }
+
   investigatorCases(): Observable<any[]> {
     return this.httpClient.get<any[]>("api/investigator/investigations");
   }
@@ -367,6 +375,10 @@ export class HttpService {
 
   addInvestigationNote(id: string, content: string): Observable<any> {
     return this.httpClient.post<any>(`api/investigator/investigations/${id}/notes`, {content});
+  }
+
+  sendInvestigatorMessage(id: string, content: string): Observable<any> {
+    return this.httpClient.post<any>(`api/investigator/investigations/${id}/messages`, {content});
   }
 
   downloadInvestigationAttachment(investigationId: string, attachmentId: string): Observable<Blob> {

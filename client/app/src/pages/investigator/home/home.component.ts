@@ -14,6 +14,7 @@ export class InvestigatorHomeComponent implements OnInit {
   cases: any[] = [];
   selected: any = null;
   note = "";
+  messageDraft = "";
   message = "";
 
   ngOnInit(): void {
@@ -48,6 +49,17 @@ export class InvestigatorHomeComponent implements OnInit {
     this.http.addInvestigationNote(this.selected.id, this.note).subscribe({
       next: () => { this.note = ""; this.open(this.selected.id); },
       error: () => this.message = "Unable to add note"
+    });
+  }
+
+  sendQuestion(): void {
+    this.http.sendInvestigatorMessage(this.selected.id, this.messageDraft).subscribe({
+      next: () => {
+        const id = this.selected.id;
+        this.messageDraft = "";
+        this.open(id);
+      },
+      error: () => this.message = "Unable to send question to receiver"
     });
   }
 

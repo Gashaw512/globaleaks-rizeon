@@ -216,6 +216,47 @@ def _transfer_tip_access(session, tid, user_id, user_cc, itip_id, receiver_id, t
             models.Investigation.receiver_id == user_id
         ).one_or_none()
         if investigation is not None:
+            from globaleaks.handlers.investigation import _decrypt_for_user, _encrypt_for_users
+
+            disclosure = session.query(models.InvestigationDisclosure).filter_by(
+                investigation_id=investigation.id
+            ).one()
+            investigator = session.query(models.User).filter_by(
+                id=investigation.investigator_id, tid=tid, role='investigator', enabled=True
+            ).one_or_none()
+            if not new_receiver.crypto_pub_key or investigator is None or not investigator.crypto_pub_key:
+                raise errors.ForbiddenOperation
+
+            summary = _decrypt_for_user(disclosure.summary, user_id, user_cc)
+            content = _decrypt_for_user(disclosure.content, user_id, user_cc)
+            findings = _decrypt_for_user(investigation.findings, user_id, user_cc)
+            investigation.assignment_reason = _encrypt_for_users(investigation.assignment_reason, [new_receiver])
+            investigation.findings = _encrypt_for_users(findings, [new_receiver, investigator], kind='findings')
+            disclosure.summary = _encrypt_for_users(summary, [new_receiver, investigator])
+            disclosure.content = _encrypt_for_users(content, [new_receiver, investigator])
+            disclosure.approved = False
+            disclosure.approved_at = datetime_null()
+            investigation.status = 'assigned'
+
+            previous_versions = session.query(models.AuditLog).filter(
+                models.AuditLog.object_id == investigation.id,
+                models.AuditLog.type == 'investigation_disclosure_version'
+            ).order_by(models.AuditLog.id.desc()).first()
+            source_attachment_ids = (previous_versions.data or {}).get('source_attachment_ids', []) if previous_versions else []
+            version = session.query(models.AuditLog).filter(
+                models.AuditLog.object_id == investigation.id,
+                models.AuditLog.type == 'investigation_disclosure_version'
+            ).count() + 1
+            db_log(session, tid=tid, type='investigation_disclosure_version', user_id=user_id,
+                   object_id=investigation.id, data={
+                       'version': version,
+                       'approved': False,
+                       'approved_at': '',
+                       'summary': disclosure.summary,
+                       'content': disclosure.content,
+                       'attachment_ids': disclosure.attachment_ids or [],
+                       'source_attachment_ids': source_attachment_ids
+                   })
             investigation.receiver_id = receiver_id
             db_log(session, tid=tid, type='investigation_receiver_transfer', user_id=user_id,
                    object_id=investigation.id, data={'receiver_id': receiver_id})
