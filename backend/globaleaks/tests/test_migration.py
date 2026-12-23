@@ -67,6 +67,24 @@ class TestMigrationRoutines(unittest.TestCase):
         self.assertIn('investigator', user_table)
         tables = {row[0] for row in self._execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue({'investigation', 'investigationassignment', 'investigationdisclosure', 'investigationnote', 'investigationattachment'} <= tables)
+        expected_references = {
+            'investigation': {'internaltip', 'user', 'tenant'},
+            'investigationassignment': {'investigation', 'user'},
+            'investigationdisclosure': {'investigation'},
+            'investigationnote': {'investigation', 'user'},
+            'investigationattachment': {'investigation'}
+        }
+        for table, expected in expected_references.items():
+            references = {row[2] for row in self._execute('PRAGMA foreign_key_list("%s")' % table)}
+            self.assertTrue(expected <= references, '%s foreign keys: %s' % (table, references))
+        investigation_schema = self._execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='investigation'")[0][0]
+        self.assertIn('CHECK', investigation_schema)
+        unique_investigation_indexes = [row[1] for row in self._execute('PRAGMA index_list("investigation")') if row[2]]
+        unique_columns = {tuple(row[2] for row in self._execute('PRAGMA index_info("%s")' % index))
+                          for index in unique_investigation_indexes}
+        self.assertIn(('internaltip_id',), unique_columns)
+        disclosure_schema = self._execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='investigationdisclosure'")[0][0]
+        self.assertIn('UNIQUE (investigation_id)', disclosure_schema)
 
 
 def test(path, version):

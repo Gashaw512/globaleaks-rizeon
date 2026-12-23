@@ -38,7 +38,12 @@ from globaleaks.utils.utility import datetime_now
 tables_since = {
     'AuditLog': 54,
     'IdentityAccessRequestCustodian': 65,
-    'Redaction': 65
+    'Redaction': 65,
+    'Investigation': 70,
+    'InvestigationAssignment': 70,
+    'InvestigationDisclosure': 70,
+    'InvestigationNote': 70,
+    'InvestigationAttachment': 70
 }
 
 
