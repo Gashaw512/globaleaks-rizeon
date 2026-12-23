@@ -35,6 +35,25 @@ def has_comment_content(session, internaltip_id, content):
 
 
 @transact
+def create_test_investigator(session):
+    investigator = models.User({
+        'tid': 1,
+        'username': 'investigator2',
+        'name': 'Second investigator',
+        'public_name': 'Second investigator',
+        'role': 'investigator',
+        'enabled': True,
+        'language': 'en',
+        'crypto_pub_key': helpers.USER_PUB_KEY,
+        'crypto_prv_key': helpers.USER_PRV_KEY_ENC,
+        'crypto_rec_key': helpers.USER_REC_KEY,
+        'crypto_bkp_key': helpers.USER_BKP_KEY
+    })
+    session.add(investigator)
+    return investigator.id
+
+
+@transact
 def get_investigation_audit_events(session, investigation_id):
     return [entry.type for entry in session.query(models.AuditLog).filter(
         models.AuditLog.object_id == investigation_id
@@ -211,5 +230,41 @@ class TestInvestigationAudit(helpers.TestHandlerWithPopulatedDB):
         }, [])
         yield self.assertFailure(
             investigation.db_investigator_case(1, investigator_id, assigned['id'], helpers.USER_PRV_KEY),
+            errors.ResourceNotFound
+        )
+
+    @inlineCallbacks
+    def test_reassignment_revokes_previous_investigator_and_preserves_findings_for_receiver(self):
+        report = (yield self.get_rtips())[0]
+        receiver_id = self.dummyReceiver_1['id']
+        previous_id = self.dummyInvestigator['id']
+        next_investigator_id = yield create_test_investigator()
+
+        assigned = yield investigation.db_assign_investigation(1, receiver_id, {
+            'internaltip_id': report['id'], 'investigator_id': previous_id, 'reason': 'Initial assignment'
+        })
+        yield investigation.db_save_disclosure(1, receiver_id, assigned['id'], {
+            'summary': 'Initial disclosure', 'content': 'Approved for first investigator',
+            'attachment_ids': [], 'approved': True
+        }, [])
+        yield investigation.db_update_investigation(1, previous_id, assigned['id'], {
+            'status': 'awaiting_review', 'findings': 'Sensitive historical finding'
+        })
+
+        yield investigation.db_reassign_investigation(1, receiver_id, assigned['id'], {
+            'investigator_id': next_investigator_id, 'reason': 'Conflict reassignment'
+        })
+        yield investigation.db_save_disclosure(1, receiver_id, assigned['id'], {
+            'summary': 'Updated disclosure', 'content': 'Approved for successor',
+            'attachment_ids': [], 'approved': True
+        }, [])
+
+        receiver_case = yield investigation.db_receiver_investigation(1, receiver_id, assigned['id'], helpers.USER_PRV_KEY)
+        next_case = yield investigation.db_investigator_case(1, next_investigator_id, assigned['id'], helpers.USER_PRV_KEY)
+        self.assertEqual(receiver_case['finding_history'][0]['content'], 'Sensitive historical finding')
+        self.assertEqual(next_case['findings'], '')
+        self.assertNotIn('Sensitive historical finding', str(next_case))
+        yield self.assertFailure(
+            investigation.db_investigator_case(1, previous_id, assigned['id'], helpers.USER_PRV_KEY),
             errors.ResourceNotFound
         )

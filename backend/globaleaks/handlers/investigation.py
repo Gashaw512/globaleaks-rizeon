@@ -213,6 +213,13 @@ def db_receiver_investigation(session, tid, receiver_id, investigation_id, recei
             'assigned_at': item.assigned_at
         } for item in assignments],
         'findings': _decrypt_for_user(investigation.findings, receiver_id, receiver_cc),
+        'finding_history': [
+            {'author_id': item.author_id,
+             'content': _decrypt_for_user(item.content, receiver_id, receiver_cc),
+             'creation_date': item.creation_date}
+            for item in session.query(models.InvestigationNote).filter_by(investigation_id=investigation.id).order_by(models.InvestigationNote.creation_date)
+            if _encrypted_value_kind(item.content) == 'findings' and _encrypted_for_user(item.content, receiver_id)
+        ],
         'review_decision': (review.data or {}).get('action') if review else '',
         'messages': messages,
         'disclosure_versions': disclosure_versions
@@ -291,6 +298,15 @@ def db_assign_investigation(session, tid, receiver_id, request):
 def db_reassign_investigation(session, tid, receiver_id, investigation_id, request):
     investigation = _receiver_investigation(session, tid, receiver_id, investigation_id)
     investigator = _investigator(session, tid, request['investigator_id'])
+    previous_investigator_id = investigation.investigator_id
+    if investigation.findings.startswith(ENCRYPTED_VALUE_PREFIX):
+        # Keep previous results available to the receiver without granting the
+        # next investigator a key that can decrypt the prior assignee's work.
+        session.add(models.InvestigationNote({
+            'investigation_id': investigation.id,
+            'author_id': previous_investigator_id,
+            'content': investigation.findings
+        }))
     receiver = session.query(models.User).filter_by(id=receiver_id, tid=tid, enabled=True).one_or_none()
     if receiver is None or not receiver.crypto_pub_key or not investigator.crypto_pub_key:
         raise errors.ForbiddenOperation
@@ -451,7 +467,7 @@ def db_investigator_case(session, tid, investigator_id, investigation_id, invest
                 messages.append({'author_id': note.author_id,
                                  'content': _decrypt_for_user(note.content, investigator_id, investigator_cc),
                                  'creation_date': note.creation_date})
-        elif note.author_id == investigator_id:
+        elif kind == 'note' and note.author_id == investigator_id:
             investigator_notes.append({'content': _decrypt_for_user(note.content, investigator_id, investigator_cc),
                                        'creation_date': note.creation_date})
     return {

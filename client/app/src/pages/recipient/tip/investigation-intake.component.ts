@@ -54,6 +54,7 @@ import {WbFile} from "@app/models/app/shared-public-model";
           }
           <fieldset class="mb-2 mt-3">
             <legend class="form-label">{{ 'Approved attachments' | translate }}</legend>
+            <p class="text-muted small">{{ 'Selected files are copied without modifying embedded metadata. Review and sanitize sensitive file contents before approval.' | translate }}</p>
             @for (file of attachmentCandidates; track file.id) {
               <label class="form-check d-block"><input class="form-check-input" type="checkbox" [value]="file.id" [checked]="selectedAttachmentIds.includes(file.id)" (change)="toggleAttachment(file.id, $event)"> {{ file.name }}</label>
             }

@@ -5,8 +5,8 @@ for each version one an empty and a populated db must be sessiond in directories
  - db/empty
  - db/populated
 """
-import os
 import json
+import os
 import shutil
 import sqlite3
 from types import SimpleNamespace
@@ -31,7 +31,10 @@ class TestMigrationRoutines(unittest.TestCase):
         helpers.init_state()
         srcpath = os.path.join(path, 'globaleaks-%d.db' % version)
         dstpath = os.path.join(Settings.working_path, 'globaleaks.db')
-        shutil.copyfile(srcpath, dstpath)
+        if os.path.isfile(srcpath):
+            shutil.copyfile(srcpath, dstpath)
+        else:
+            self._materialize_fixture(version, dstpath)
 
         # TESTS PRECONDITIONS
         # Run preconditions if they exist, otherwise, run a no-op function
@@ -47,6 +50,38 @@ class TestMigrationRoutines(unittest.TestCase):
 
         # the connections opened on the replaced database file are not reused
         self.assertEqual(get_db_file(Settings.working_path)[0], DATABASE_VERSION)
+
+    def _materialize_fixture(self, version, dstpath):
+        # The checked-in snapshots stop at v68. Build v69 and v70 from that
+        # real snapshot through the production migration runner so those
+        # starting versions remain covered without checking in duplicate DBs.
+        if version not in {69, 70}:
+            raise FileNotFoundError('No migration fixture for database version %d' % version)
+        source = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'db', 'populated', 'globaleaks-68.db')
+        shutil.copyfile(source, dstpath)
+
+        from globaleaks.db import migration
+        target_version = migration.DATABASE_VERSION
+        target_base = migration.Base
+        update_data = migration.perform_data_update
+        try:
+            migration.DATABASE_VERSION = version
+            migration.Base = migration.Bases[version - FIRST_DATABASE_VERSION_SUPPORTED]
+            # Defer latest application-data updates until the real v71 upgrade
+            # under test; these source snapshots intentionally use older data.
+            migration.perform_data_update = lambda db_file: None
+            migration.perform_migration(68)
+        finally:
+            migration.DATABASE_VERSION = target_version
+            migration.Base = target_base
+            migration.perform_data_update = update_data
+
+        connection = sqlite3.connect(dstpath)
+        try:
+            connection.execute("UPDATE config SET value = ? WHERE var_name = 'version_db'", (str(version),))
+            connection.commit()
+        finally:
+            connection.close()
 
 
     def _execute(self, sql):
@@ -119,9 +154,9 @@ def test(path, version):
 path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'db', 'populated')
 
 
-# The migration fixtures end at database version 68. Each case upgrades through
-# the current schema; no duplicate current-version database is needed.
-for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION - 1):
+# The checked-in fixtures end at v68; missing v69/v70 starting points are
+# materialized from v68 with the production migration runner above.
+for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION):
     setattr(TestMigrationRoutines, "test_db_migration_%d" % i, test(path, i))
 
 
