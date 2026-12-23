@@ -11,6 +11,28 @@ possible_client_paths = [
 ]
 
 
+def resolve_client_path(repo_path, devel_mode):
+    if devel_mode:
+        client_paths = [
+            os.path.join(repo_path, 'client/dist'),
+            os.path.join(repo_path, 'client/build')
+        ]
+    else:
+        client_paths = possible_client_paths
+
+    for path in client_paths:
+        if os.path.isfile(os.path.join(path, 'index.html')):
+            return path
+
+    if devel_mode:
+        raise RuntimeError(
+            'Unable to find a built frontend. Run '
+            '`cd client && npx ng build --configuration=development` '
+            'before starting the backend in development mode.'
+        )
+    raise RuntimeError('Unable to find the installed GlobaLeaks frontend.')
+
+
 class SettingsClass(metaclass=Singleton):
     def __init__(self):
         # daemonize the process
@@ -98,17 +120,7 @@ class SettingsClass(metaclass=Singleton):
         self.accesslogfile = os.path.abspath(os.path.join(self.log_path, "access.log"))
         self.csp_report_file = os.path.abspath(os.path.join(self.log_path, "csp-report.log"))
 
-        # Client path detection
-        client_found=False
-        self.client_path = possible_client_paths[0]
-        for path in possible_client_paths:
-            if os.path.isfile(os.path.join(path, 'index.html')):
-                self.client_path = path
-                client_found=True
-                break
-
-        if not client_found:
-            print("Unable to find a directory to load the client from")
+        self.client_path = resolve_client_path(os.path.dirname(self.src_path), self.devel_mode)
 
         self.appdata_file = os.path.join(self.client_path, 'data/appdata.json')
         self.questionnaires_path = os.path.join(self.client_path, 'data/questionnaires')

@@ -119,6 +119,18 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
         response = yield handler.post()
         self.assertTrue('id' in response)
 
+    @inlineCallbacks
+    def test_successful_login_uses_request_tenant_not_body_tid(self):
+        handler = self.request({
+            'tid': 0,
+            'username': 'admin',
+            'password': helpers.VALID_KEY,
+            'authcode': '',
+        })
+
+        response = yield handler.post()
+        self.assertEqual(Sessions.get(response['id']).tid, 1)
+
     @transact
     def replace_escrow_copy(self, session, username):
         user = session.query(models.User).filter(models.User.tid == 1, models.User.username == username).one()

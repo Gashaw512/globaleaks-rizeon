@@ -24,7 +24,11 @@ class StaticFileHandler(BaseHandler):
         directory_traversal_check(self.root, abspath)
 
         if filename == '':
-            with open(os.path.join(abspath, 'index.html'), 'rb') as f:
+            index_path = os.path.join(abspath, 'index.html')
+            if not os.path.isfile(index_path):
+                raise RuntimeError('The configured GlobaLeaks frontend is missing index.html.')
+
+            with open(index_path, 'rb') as f:
                 data = f.read()
                 data = data.replace(b'lang="en"', b'lang="' + to_bcp47(self.request.language).encode() + b'"')
                 data = data.replace(b'dir="ltr"', b'dir="' + get_language_direction(self.request.language).encode() + b'"')

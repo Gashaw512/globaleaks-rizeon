@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from twisted.internet.defer import inlineCallbacks
 from twisted.trial import unittest
 
@@ -94,3 +96,8 @@ class TestStaticFileHandler(helpers.TestHandler):
     def test_get_unexistent(self):
         handler = self.request()
         return self.assertRaises(errors.ResourceNotFound, handler.get, 'unexistent')
+
+    def test_get_reports_missing_frontend_entry_point(self):
+        handler = self.request()
+        with patch('globaleaks.handlers.staticfile.os.path.isfile', return_value=False):
+            self.assertRaisesRegex(RuntimeError, 'frontend is missing index.html', handler.get, '')
