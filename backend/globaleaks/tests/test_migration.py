@@ -65,6 +65,8 @@ class TestMigrationRoutines(unittest.TestCase):
         self.assertFalse(self._execute("SELECT count(*) FROM user WHERE tid = 1 AND crypto_escrow_bkp2_key != ''")[0][0])
         user_table = self._execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user'")[0][0]
         self.assertIn('investigator', user_table)
+        tables = {row[0] for row in self._execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        self.assertTrue({'investigation', 'investigationassignment', 'investigationdisclosure', 'investigationnote', 'investigationattachment'} <= tables)
 
 
 def test(path, version):
@@ -74,10 +76,9 @@ def test(path, version):
 path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'db', 'populated')
 
 
-# The migration fixtures end at the previous database version. The current
-# version is covered by the migration from that fixture, so it needs no
-# duplicate database file.
-for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION):
+# The migration fixtures end at database version 68. Each case upgrades through
+# the current schema; no duplicate current-version database is needed.
+for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION - 1):
     setattr(TestMigrationRoutines, "test_db_migration_%d" % i, test(path, i))
 
 

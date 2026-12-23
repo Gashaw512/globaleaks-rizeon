@@ -165,6 +165,33 @@ CommentDesc = {
     'visibility': str
 }
 
+InvestigationAssignmentDesc = {
+    'internaltip_id': uuid_regexp,
+    'investigator_id': uuid_regexp,
+    'reason': str
+}
+
+InvestigationReassignmentDesc = {
+    'investigator_id': uuid_regexp,
+    'reason': str
+}
+
+InvestigationDisclosureDesc = {
+    'summary': str,
+    'content': str,
+    'attachment_ids': [uuid_regexp],
+    'approved': bool
+}
+
+InvestigationUpdateDesc = {
+    'status': str,
+    'findings': str
+}
+
+InvestigationNoteDesc = {
+    'content': str
+}
+
 InsertedReportDesc = {
     'context_id': uuid_regexp,
     'answers': dict,

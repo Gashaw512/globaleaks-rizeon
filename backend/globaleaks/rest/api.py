@@ -26,6 +26,7 @@ from globaleaks.handlers import admin, \
                                 custodian, \
                                 file, \
                                 health, \
+                                investigation, \
                                 l10n, \
                                 public, \
                                 recipient, \
@@ -89,6 +90,10 @@ api_spec = [
     ('/api/recipient/rtips', recipient.rtip.ReceiverFileUpload, r'/api/recipient/rtips/' + uuid_regexp + r'/rfiles'),
     ('/api/recipient/rtips/insertion', recipient.insertion.RTipsInsertion),
     ('/api/recipient/rtips/insertion/attachment', recipient.insertion.InsertionAttachment),
+    ('/api/recipient/investigators', investigation.ReceiverInvestigators),
+    ('/api/recipient/investigations', investigation.ReceiverInvestigations),
+    ('/api/recipient/investigations', investigation.ReceiverInvestigationInstance, r'/api/recipient/investigations/' + uuid_regexp),
+    ('/api/recipient/investigations', investigation.ReceiverDisclosureInstance, r'/api/recipient/investigations/' + uuid_regexp + r'/disclosure'),
     ('/api/recipient/redactions', recipient.rtip.RTipRedactionCollection),
     ('/api/recipient/redactions', recipient.rtip.RTipRedactionCollection, r'/api/recipient/redactions/' + uuid_regexp),
     ('/api/recipient/rfiles', recipient.rtip.ReceiverFileDownload, r'/api/recipient/rfiles/' + uuid_regexp),
@@ -100,6 +105,12 @@ api_spec = [
     ('/api/whistleblower/submission/attachment', whistleblower.attachment.SubmissionAttachment),
     ('/api/whistleblower/wbtip', whistleblower.wbtip.WBTipInstance),
     ('/api/whistleblower/wbtip/comments', whistleblower.wbtip.WBTipCommentCollection),
+
+    # Investigator access is restricted to assigned investigation records and approved disclosures.
+    ('/api/investigator/investigations', investigation.InvestigatorInvestigations),
+    ('/api/investigator/investigations', investigation.InvestigatorInvestigationInstance, r'/api/investigator/investigations/' + uuid_regexp),
+    ('/api/investigator/investigations', investigation.InvestigatorInvestigationNotes, r'/api/investigator/investigations/' + uuid_regexp + r'/notes'),
+    ('/api/investigator/investigations', investigation.InvestigatorAttachment, r'/api/investigator/investigations/' + uuid_regexp + r'/attachments/' + uuid_regexp),
     ('/api/whistleblower/wbtip/rfiles', whistleblower.wbtip.ReceiverFileDownload, r'/api/whistleblower/wbtip/rfiles/' + uuid_regexp),
     ('/api/whistleblower/wbtip/wbfiles',  whistleblower.attachment.PostSubmissionAttachment),
     ('/api/whistleblower/wbtip/wbfiles', whistleblower.wbtip.WhistleblowerFileDownload, r'/api/whistleblower/wbtip/wbfiles/' + uuid_regexp),

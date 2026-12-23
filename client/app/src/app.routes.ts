@@ -4,6 +4,7 @@ import {AdminGuard} from "@app/shared/guards/admin.guard";
 import {CustodianGuard} from "@app/shared/guards/custodian.guard";
 import {ReceiverGuard} from "@app/shared/guards/receiver.guard";
 import {AnalystGuard} from "@app/shared/guards/analyst.guard";
+import {InvestigatorGuard} from "@app/shared/guards/investigator.guard";
 import {PreferenceResolver} from "@app/shared/resolvers/preference.resolver";
 import {Pageguard} from "@app/shared/guards/pageguard.service";
 import {NodeResolver} from "@app/shared/resolvers/node.resolver";
@@ -85,6 +86,19 @@ export const appRoutes: Routes = [
       sidebar: "analyst-sidebar",
       pageTitle: "Home",
     },
+  },
+  {
+    path: "investigator",
+    canActivate: [InvestigatorGuard],
+    children: [
+      {
+        path: "home",
+        loadComponent: () => import("@app/pages/investigator/home/home.component").then(m => m.InvestigatorHomeComponent),
+        pathMatch: "full",
+        data: {pageTitle: "Investigator workspace"}
+      },
+      {path: "", redirectTo: "home", pathMatch: "full"}
+    ]
   },
   {
     path: "admin",

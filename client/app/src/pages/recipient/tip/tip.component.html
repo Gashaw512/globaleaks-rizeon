@@ -140,6 +140,7 @@
         <src-tip-info [loading]="loading" [tipService]="RTipService"></src-tip-info>
       </div>
     </div>
+    <src-investigation-intake [internaltipId]="tip.id" [attachmentCandidates]="tip.wbfiles"></src-investigation-intake>
     @if (tip && tip.receivers) {
       <div class="row">
         <div class="col-md-12">

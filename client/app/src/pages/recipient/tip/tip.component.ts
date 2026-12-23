@@ -40,6 +40,7 @@ import {TipFilesReceiverComponent} from "@app/shared/partials/tip-files-receiver
 import {TipUploadWbFileComponent as TipUploadWbFileComponent_1} from "../../../shared/partials/tip-upload-wbfile/tip-upload-wb-file.component";
 import {TipCommentsComponent as TipCommentsComponent_1} from "../../../shared/partials/tip-comments/tip-comments.component";
 import {TranslatorPipe} from "@app/shared/pipes/translate";
+import {InvestigationIntakeComponent} from "./investigation-intake.component";
 
 
 @Component({
@@ -68,6 +69,7 @@ import {TranslatorPipe} from "@app/shared/pipes/translate";
       NgbDropdownMenu,
       TipUploadWbFileComponent_1,
       TipCommentsComponent_1,
+      InvestigationIntakeComponent,
       TranslateModule,
       TranslatorPipe
     ],

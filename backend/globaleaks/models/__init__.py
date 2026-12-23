@@ -781,6 +781,110 @@ class _ReceiverTip(Model):
                 ForeignKeyConstraint(['receiver_id'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'))
 
 
+class _Investigation(Model):
+    """Investigation metadata kept separately from the original submission."""
+    __tablename__ = 'investigation'
+
+    id = Column(UnicodeText(36), primary_key=True, default=uuid4)
+    tid = Column(Integer, nullable=False, index=True)
+    internaltip_id = Column(UnicodeText(36), nullable=False, unique=True, index=True)
+    receiver_id = Column(UnicodeText(36), nullable=False, index=True)
+    investigator_id = Column(UnicodeText(36), nullable=False, index=True)
+    assignment_reason = Column(UnicodeText, default='', nullable=False)
+    assigned_at = Column(DateTime, default=datetime_now, nullable=False)
+    status = Column(UnicodeText, default='assigned', nullable=False)
+    findings = Column(UnicodeText, default='', nullable=False)
+
+    unicode_keys = ['internaltip_id', 'receiver_id', 'investigator_id', 'assignment_reason', 'status', 'findings']
+    date_keys = ['assigned_at']
+    int_keys = ['tid']
+
+    @declared_attr
+    def __table_args__(self):
+        return (ForeignKeyConstraint(['internaltip_id'], ['internaltip.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['receiver_id'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['investigator_id'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['tid'], ['tenant.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                CheckConstraint(self.status.in_(['assigned', 'in_progress', 'awaiting_review', 'completed'])))
+
+
+class _InvestigationAssignment(Model):
+    __tablename__ = 'investigationassignment'
+
+    id = Column(UnicodeText(36), primary_key=True, default=uuid4)
+    investigation_id = Column(UnicodeText(36), nullable=False, index=True)
+    investigator_id = Column(UnicodeText(36), nullable=False)
+    assigned_by = Column(UnicodeText(36), nullable=False)
+    assignment_reason = Column(UnicodeText, default='', nullable=False)
+    assigned_at = Column(DateTime, default=datetime_now, nullable=False)
+
+    unicode_keys = ['investigation_id', 'investigator_id', 'assigned_by', 'assignment_reason']
+    date_keys = ['assigned_at']
+
+    @declared_attr
+    def __table_args__(self):
+        return (ForeignKeyConstraint(['investigation_id'], ['investigation.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['investigator_id'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['assigned_by'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'))
+
+
+class _InvestigationDisclosure(Model):
+    __tablename__ = 'investigationdisclosure'
+
+    id = Column(UnicodeText(36), primary_key=True, default=uuid4)
+    investigation_id = Column(UnicodeText(36), nullable=False, unique=True)
+    summary = Column(UnicodeText, default='', nullable=False)
+    content = Column(UnicodeText, default='', nullable=False)
+    attachment_ids = Column(JSON, default=list, nullable=False)
+    approved = Column(Boolean, default=False, nullable=False)
+    approved_at = Column(DateTime, default=datetime_null, nullable=False)
+    update_date = Column(DateTime, default=datetime_now, nullable=False)
+
+    unicode_keys = ['investigation_id', 'summary', 'content']
+    bool_keys = ['approved']
+    date_keys = ['approved_at', 'update_date']
+    list_keys = ['attachment_ids']
+
+    @declared_attr
+    def __table_args__(self):
+        return (ForeignKeyConstraint(['investigation_id'], ['investigation.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),)
+
+
+class _InvestigationNote(Model):
+    __tablename__ = 'investigationnote'
+
+    id = Column(UnicodeText(36), primary_key=True, default=uuid4)
+    investigation_id = Column(UnicodeText(36), nullable=False, index=True)
+    author_id = Column(UnicodeText(36), nullable=False)
+    content = Column(UnicodeText, nullable=False)
+    creation_date = Column(DateTime, default=datetime_now, nullable=False)
+
+    unicode_keys = ['investigation_id', 'author_id', 'content']
+    date_keys = ['creation_date']
+
+    @declared_attr
+    def __table_args__(self):
+        return (ForeignKeyConstraint(['investigation_id'], ['investigation.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),
+                ForeignKeyConstraint(['author_id'], ['user.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'))
+
+
+class _InvestigationAttachment(Model):
+    __tablename__ = 'investigationattachment'
+
+    id = Column(UnicodeText(36), primary_key=True, default=uuid4)
+    investigation_id = Column(UnicodeText(36), nullable=False, index=True)
+    name = Column(UnicodeText, nullable=False)
+    wrapped_file_key = Column(UnicodeText(256), nullable=False)
+    creation_date = Column(DateTime, default=datetime_now, nullable=False)
+
+    unicode_keys = ['investigation_id', 'name', 'wrapped_file_key']
+    date_keys = ['creation_date']
+
+    @declared_attr
+    def __table_args__(self):
+        return (ForeignKeyConstraint(['investigation_id'], ['investigation.id'], ondelete='CASCADE', deferrable=True, initially='DEFERRED'),)
+
+
 class _Redaction(Model):
     """
     This models keep track of data redactions applied on internaltips and related objects
@@ -1111,6 +1215,26 @@ class IdentityAccessRequest(_IdentityAccessRequest, Base):
 
 
 class IdentityAccessRequestCustodian(_IdentityAccessRequestCustodian, Base):
+    pass
+
+
+class Investigation(_Investigation, Base):
+    pass
+
+
+class InvestigationAssignment(_InvestigationAssignment, Base):
+    pass
+
+
+class InvestigationAttachment(_InvestigationAttachment, Base):
+    pass
+
+
+class InvestigationDisclosure(_InvestigationDisclosure, Base):
+    pass
+
+
+class InvestigationNote(_InvestigationNote, Base):
     pass
 
 

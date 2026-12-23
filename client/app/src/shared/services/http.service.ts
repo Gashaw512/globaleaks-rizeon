@@ -329,6 +329,50 @@ export class HttpService {
     return this.httpClient.get<rtipResolverModel[]>("api/recipient/rtips/" + id);
   }
 
+  investigationUsers(): Observable<{ id: string, name: string }[]> {
+    return this.httpClient.get<{ id: string, name: string }[]>("api/recipient/investigators");
+  }
+
+  receiverInvestigations(): Observable<any[]> {
+    return this.httpClient.get<any[]>("api/recipient/investigations");
+  }
+
+  receiverInvestigation(id: string): Observable<any> {
+    return this.httpClient.get<any>(`api/recipient/investigations/${id}`);
+  }
+
+  assignInvestigator(data: { internaltip_id: string, investigator_id: string, reason: string }): Observable<{ id: string, status: string }> {
+    return this.httpClient.post<{ id: string, status: string }>("api/recipient/investigations", data);
+  }
+
+  reassignInvestigator(id: string, data: { investigator_id: string, reason: string }): Observable<any> {
+    return this.httpClient.put<any>(`api/recipient/investigations/${id}`, data);
+  }
+
+  saveInvestigationDisclosure(id: string, data: { summary: string, content: string, attachment_ids: string[], approved: boolean }): Observable<any> {
+    return this.httpClient.put<any>(`api/recipient/investigations/${id}/disclosure`, data);
+  }
+
+  investigatorCases(): Observable<any[]> {
+    return this.httpClient.get<any[]>("api/investigator/investigations");
+  }
+
+  investigatorCase(id: string): Observable<any> {
+    return this.httpClient.get<any>(`api/investigator/investigations/${id}`);
+  }
+
+  updateInvestigatorCase(id: string, data: { status: string, findings: string }): Observable<any> {
+    return this.httpClient.put<any>(`api/investigator/investigations/${id}`, data);
+  }
+
+  addInvestigationNote(id: string, content: string): Observable<any> {
+    return this.httpClient.post<any>(`api/investigator/investigations/${id}/notes`, {content});
+  }
+
+  downloadInvestigationAttachment(investigationId: string, attachmentId: string): Observable<Blob> {
+    return this.httpClient.get(`api/investigator/investigations/${investigationId}/attachments/${attachmentId}`, {responseType: "blob"});
+  }
+
   rTipsRequestNewComment(param: string, id: string): Observable<Comment> {
     return this.httpClient.post<Comment>(`api/recipient/rtips/${id}/comments`, param);
   }

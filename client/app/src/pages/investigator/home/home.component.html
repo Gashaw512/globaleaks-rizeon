@@ -1,0 +1,50 @@
+<div class="container py-3">
+  <h1 class="h3">{{ 'Investigator workspace' | translate }}</h1>
+  <div class="row g-3">
+    <div class="col-md-4">
+      <h2 class="h5">{{ 'Assigned investigations' | translate }}</h2>
+      @for (item of cases; track item.id) {
+        <button type="button" class="btn btn-outline-primary d-block w-100 text-start mb-2" (click)="open(item.id)">
+          {{ item.summary }}<br><small>{{ item.status | translate }}</small>
+        </button>
+      } @empty {
+        <p>{{ 'No approved investigations are assigned to you.' | translate }}</p>
+      }
+    </div>
+    <div class="col-md-8">
+      @if (selected) {
+        <section class="card">
+          <div class="card-body">
+            <h2 class="h5">{{ selected.summary }}</h2>
+            <div class="border rounded p-3 mb-3 text-break" style="white-space: pre-wrap">{{ selected.disclosure }}</div>
+            @if (selected.attachments?.length) {
+              <h3 class="h6">{{ 'Approved attachments' | translate }}</h3>
+              @for (attachment of selected.attachments; track attachment.id) {
+                <button type="button" class="btn btn-link d-block px-0" (click)="download(attachment)">{{ attachment.name }}</button>
+              }
+            }
+            <label for="investigation-status" class="form-label">{{ 'Status' | translate }}</label>
+            <select id="investigation-status" class="form-select mb-2" [(ngModel)]="selected.status">
+              <option value="assigned">{{ 'Assigned' | translate }}</option>
+              <option value="in_progress">{{ 'In progress' | translate }}</option>
+              <option value="awaiting_review">{{ 'Awaiting review' | translate }}</option>
+              <option value="completed">{{ 'Completed' | translate }}</option>
+            </select>
+            <label for="investigation-findings" class="form-label">{{ 'Findings' | translate }}</label>
+            <textarea id="investigation-findings" class="form-control mb-2" rows="5" [(ngModel)]="selected.findings"></textarea>
+            <button class="btn btn-primary" (click)="saveProgress()">{{ 'Save progress' | translate }}</button>
+            <hr>
+            <h3 class="h6">{{ 'Internal notes' | translate }}</h3>
+            @for (entry of selected.notes; track entry.creation_date) {
+              <p class="border rounded p-2 text-break">{{ entry.content }}</p>
+            }
+            <label for="investigation-note" class="form-label">{{ 'Add note' | translate }}</label>
+            <textarea id="investigation-note" class="form-control mb-2" [(ngModel)]="note"></textarea>
+            <button class="btn btn-outline-primary" [disabled]="!note.trim()" (click)="addNote()">{{ 'Add note' | translate }}</button>
+          </div>
+        </section>
+      }
+      @if (message) { <p class="mt-2" role="status">{{ message | translate }}</p> }
+    </div>
+  </div>
+</div>
