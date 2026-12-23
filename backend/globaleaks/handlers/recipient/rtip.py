@@ -206,6 +206,20 @@ def _transfer_tip_access(session, tid, user_id, user_cc, itip_id, receiver_id, t
         if not db_revoke_tip_access(session, tid, user, itip, user_id):
             raise errors.ForbiddenOperation
 
+        # Keep the intake ownership aligned with the report ACL transfer.  The
+        # receiver-side investigation handler also checks ReceiverTip on every
+        # request, so the former receiver loses access immediately and the
+        # authorized successor can continue the case without an orphaned owner.
+        investigation = session.query(models.Investigation).filter(
+            models.Investigation.tid == tid,
+            models.Investigation.internaltip_id == itip.id,
+            models.Investigation.receiver_id == user_id
+        ).one_or_none()
+        if investigation is not None:
+            investigation.receiver_id = receiver_id
+            db_log(session, tid=tid, type='investigation_receiver_transfer', user_id=user_id,
+                   object_id=investigation.id, data={'receiver_id': receiver_id})
+
         db_notify_grant_access(session, new_receiver)
         db_log(session, tid=tid, type='transfer_access', user_id=user_id, object_id=itip.id, data=log_data)
 

@@ -87,6 +87,24 @@ class TestSessionRevocationOnUpdate(helpers.TestInstanceHandler):
         self.assertTrue(any(s.user_id == data['id'] for s in Sessions.values()))
 
     @inlineCallbacks
+    def test_update_rejects_self_role_change(self):
+        data = self.get_dummy_request()
+        data = yield self._test_desc['create'](1, self.session, data, 'en')
+        data['role'] = 'investigator'
+
+        handler = self.request(data, role='admin', user_id=data['id'])
+        yield self.assertFailure(handler.put(data['id']), errors.ForbiddenOperation)
+
+    @inlineCallbacks
+    def test_update_rejects_self_deactivation(self):
+        data = self.get_dummy_request()
+        data = yield self._test_desc['create'](1, self.session, data, 'en')
+        data['enabled'] = False
+
+        handler = self.request(data, role='admin', user_id=data['id'])
+        yield self.assertFailure(handler.put(data['id']), errors.ForbiddenOperation)
+
+    @inlineCallbacks
     def test_delete_revokes_target_user_session(self):
         data = self.get_dummy_request()
         data = yield self._test_desc['create'](1, self.session, data, 'en')

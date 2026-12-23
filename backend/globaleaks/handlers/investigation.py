@@ -33,10 +33,17 @@ def _investigator(session, tid, investigator_id):
 
 
 def _receiver_investigation(session, tid, receiver_id, investigation_id):
-    investigation = session.query(models.Investigation).filter(
+    # A case relationship must never outlive the receiver's access to its
+    # source report.  Transfers and revocations remove ReceiverTip rows; use
+    # that authoritative ACL on every case operation, not just at assignment.
+    investigation = session.query(models.Investigation).join(
+        models.ReceiverTip,
+        models.ReceiverTip.internaltip_id == models.Investigation.internaltip_id
+    ).filter(
         models.Investigation.id == investigation_id,
         models.Investigation.tid == tid,
-        models.Investigation.receiver_id == receiver_id
+        models.Investigation.receiver_id == receiver_id,
+        models.ReceiverTip.receiver_id == receiver_id
     ).one_or_none()
     if investigation is None:
         raise errors.ResourceNotFound
@@ -44,6 +51,17 @@ def _receiver_investigation(session, tid, receiver_id, investigation_id):
 
 
 def _assigned_investigation(session, tid, investigator_id, investigation_id):
+    # Check the live account as well as the session role.  Sessions created
+    # before account deactivation/role changes must not retain case access.
+    investigator = session.query(models.User.id).filter(
+        models.User.id == investigator_id,
+        models.User.tid == tid,
+        models.User.role == 'investigator',
+        models.User.enabled.is_(True)
+    ).one_or_none()
+    if investigator is None:
+        raise errors.ResourceNotFound
+
     investigation = session.query(models.Investigation).filter(
         models.Investigation.id == investigation_id,
         models.Investigation.tid == tid,

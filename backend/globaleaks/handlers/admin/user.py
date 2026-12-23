@@ -126,6 +126,23 @@ def db_delete_user(session, tid, user_session, user_id):
 
     user_to_be_deleted = db_get(session, models.User, (models.User.tid == tid, models.User.id == user_id))
 
+    # Investigation and assignment history is evidentiary data.  The current
+    # schema cascades user deletion into these records, so retain those users
+    # and use account deactivation instead of silently destroying case history.
+    investigation_reference = session.query(models.Investigation.id).filter(
+        (models.Investigation.receiver_id == user_id) |
+        (models.Investigation.investigator_id == user_id)
+    ).first()
+    assignment_reference = session.query(models.InvestigationAssignment.id).filter(
+        (models.InvestigationAssignment.investigator_id == user_id) |
+        (models.InvestigationAssignment.assigned_by == user_id)
+    ).first()
+    note_reference = session.query(models.InvestigationNote.id).filter(
+        models.InvestigationNote.author_id == user_id
+    ).first()
+    if investigation_reference or assignment_reference or note_reference:
+        raise errors.ForbiddenOperation
+
     if user_session.user_id == user_id:
         # Prevent users to delete themeselves
         raise errors.ForbiddenOperation
@@ -187,6 +204,14 @@ def db_admin_update_user(session, tid, user_session, user_id, request, language)
         raise errors.ForbiddenOperation
 
     user = db_get_user(session, tid, user_id)
+    # A self role change or deactivation would leave the current authenticated
+    # session carrying its old role.  Require another administrator to perform
+    # these security-sensitive changes so the established revocation below is
+    # always applied.
+    if user_id == user_session.user_id and (
+        request['role'] != user.role or request['enabled'] != user.enabled
+    ):
+        raise errors.ForbiddenOperation
     user.can_redact_information = request['can_redact_information']
     user.can_mask_information = request['can_mask_information']
     if request['mail_address'] != user.mail_address:
