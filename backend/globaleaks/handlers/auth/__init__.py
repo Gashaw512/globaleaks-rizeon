@@ -213,18 +213,22 @@ def db_recover_receipt(session, tid, candidates):
             return itip
 
 
-def db_login_failure(session, tid, whistleblower=False, user_id=None):
+def db_log_login_failure(session, tid, whistleblower=False, user_id=None, reason='invalid_credentials'):
     # A login failure aborts the whole transaction; discard any pending state
     # first so that only the audit entry below can be persisted.
     session.rollback()
 
-    db_log(session, tid=tid, type='whistleblower_login_failure' if whistleblower else 'login_failure', user_id=user_id)
+    db_log(session, tid=tid, type='whistleblower_login_failure' if whistleblower else 'login_failure',
+           user_id=user_id, data={'reason': reason})
 
     # The entry must be committed before aborting: the raise below reaches the
     # @transact wrapper, whose rollback would otherwise discard it and leave
     # failed authentications entirely unrecorded.
     session.commit()
 
+
+def db_login_failure(session, tid, whistleblower=False, user_id=None, reason='invalid_credentials'):
+    db_log_login_failure(session, tid, whistleblower, user_id, reason)
     raise errors.InvalidAuthentication
 
 
@@ -280,7 +284,7 @@ def login_whistleblower(session, tid, receipt, client_using_tor, dpop_jkt='', de
             client_key = Base64Encoder.decode(hash)
             client_hash = sha256(client_key).decode()
     except Exception:
-        db_login_failure(session, tid, 0)
+        db_login_failure(session, tid, 0, reason='invalid_receipt')
 
     hashes = [hash, client_hash] if legacy else [hash]
 
@@ -292,7 +296,7 @@ def login_whistleblower(session, tid, receipt, client_using_tor, dpop_jkt='', de
         itip = db_recover_receipt(session, tid, [(key, hash), (client_key, client_hash)])
 
     if itip is None:
-        db_login_failure(session, tid, 1)
+        db_login_failure(session, tid, 1, reason='invalid_receipt')
 
     if legacy and itip.receipt_hash == client_hash:
         key = client_key
@@ -371,9 +375,12 @@ def login(session, tid, username, password, authcode, client_using_tor, client_i
     user = db_get_login_user(session, tid, username)
 
     if not user:
-        db_login_failure(session, tid, 0)
+        db_login_failure(session, tid, 0, reason='account_unavailable')
 
-    connection_check(tid, user.role, client_ip, client_using_tor)
+    try:
+        connection_check(tid, user.role, client_ip, client_using_tor)
+    except errors.InvalidAuthentication:
+        db_login_failure(session, tid, 0, user_id=user.id, reason='network_policy')
 
     try:
         if len(user.hash) == 64:
@@ -391,7 +398,11 @@ def login(session, tid, username, password, authcode, client_using_tor, client_i
         if authcode == '':
             raise errors.TwoFactorAuthCodeRequired
 
-        State.totp_verify(user.two_factor_secret, authcode)
+        try:
+            State.totp_verify(user.two_factor_secret, authcode)
+        except errors.InvalidTwoFactorAuthCode:
+            db_log_login_failure(session, tid, user_id=user.id, reason='invalid_two_factor')
+            raise
 
     if len(user.hash) != 64:
         user.password_change_needed = True

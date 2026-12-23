@@ -30,6 +30,13 @@ def count_tenant_audit_entries(session, tid, type):
     return session.query(models.AuditLog).filter(models.AuditLog.tid == tid, models.AuditLog.type == type).count()
 
 
+@transact
+def latest_login_failure_data(session):
+    entry = session.query(models.AuditLog).filter(models.AuditLog.type == 'login_failure') \
+                  .order_by(models.AuditLog.id.desc()).first()
+    return entry.data if entry else None
+
+
 class TestAuthTypeHandler(helpers.TestHandlerWithPopulatedDB):
     _handler = auth.AuthTypeHandler
 
@@ -371,6 +378,19 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
         })
 
         yield self.assertFailure(handler.post(), errors.InvalidAuthentication)
+        self.assertEqual((yield latest_login_failure_data()), {'reason': 'invalid_credentials'})
+
+    @inlineCallbacks
+    def test_disabled_user_login_is_rejected_without_identifying_account_status(self):
+        yield self.set_user_enabled(self.dummyAdmin['id'], False)
+        handler = self.request({
+            'username': 'admin',
+            'password': helpers.VALID_KEY,
+            'authcode': ''
+        })
+
+        yield self.assertFailure(handler.post(), errors.InvalidAuthentication)
+        self.assertEqual((yield latest_login_failure_data()), {'reason': 'account_unavailable'})
 
     @inlineCallbacks
     def test_invalid_login_is_recorded_in_the_audit_log(self):
@@ -385,6 +405,7 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
         yield self.assertFailure(handler.post(), errors.InvalidAuthentication)
 
         self.assertEqual((yield count_audit_entries('login_failure')), 1)
+        self.assertEqual((yield latest_login_failure_data()), {'reason': 'invalid_credentials'})
 
     @inlineCallbacks
     def test_login_is_performed_on_the_tenant_of_the_request_only(self):
@@ -414,6 +435,7 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
         yield self.assertFailure(handler.post(), errors.InvalidAuthentication)
 
         self.assertEqual((yield count_audit_entries('login_failure')), 1)
+        self.assertEqual((yield latest_login_failure_data()), {'reason': 'account_unavailable'})
 
     @inlineCallbacks
     def test_single_session_per_user(self):
@@ -484,6 +506,7 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
             'authcode': ''
         }, client_addr=b'192.168.1.1')
         yield self.assertFailure(handler.post(), errors.InvalidAuthentication)
+        self.assertEqual((yield latest_login_failure_data()), {'reason': 'network_policy'})
 
     @inlineCallbacks
     def test_login_success_on_ip_filtering(self):

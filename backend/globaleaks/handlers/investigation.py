@@ -288,6 +288,7 @@ def db_investigator_investigations(session, tid, investigator_id):
 @transact
 def db_investigator_case(session, tid, investigator_id, investigation_id):
     case, disclosure = _assigned_investigation(session, tid, investigator_id, investigation_id)
+    db_log(session, tid=tid, type='investigation_access', user_id=investigator_id, object_id=case.id)
     notes = session.query(models.InvestigationNote).filter_by(
         investigation_id=case.id,
         author_id=investigator_id
@@ -473,6 +474,8 @@ def db_investigator_attachment(session, tid, investigator_id, investigation_id, 
     ).one_or_none()
     if attachment is None:
         raise errors.ResourceNotFound
+    db_log(session, tid=tid, type='investigation_attachment_access', user_id=investigator_id,
+           object_id=investigation_id, data={'attachment_id': attachment_id})
     return {'name': attachment.name, 'wrapped_file_key': attachment.wrapped_file_key}
 
 
