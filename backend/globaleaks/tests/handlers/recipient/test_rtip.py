@@ -72,6 +72,13 @@ class TestRTipInstance(helpers.TestHandlerWithPopulatedDB):
         yield Delivery().run()
 
     @inlineCallbacks
+    def test_analyst_cannot_access_original_report(self):
+        # Analysts are the restricted investigator-side role. They must not
+        # reach the recipient API that returns the complete original report.
+        handler = self.request(role='analyst', user_id=self.dummyAnalyst['id'])
+        yield self.assertFailure(handler.get('00000000-0000-0000-0000-000000000000'), errors.ForbiddenOperation)
+
+    @inlineCallbacks
     def test_get(self):
         rtip_descs = yield self.get_rtips()
         for rtip_desc in rtip_descs:

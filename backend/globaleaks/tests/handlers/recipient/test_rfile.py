@@ -33,6 +33,14 @@ class TestWBFileWorkFlow(helpers.TestHandlerWithPopulatedDB):
     _handler = None
 
     @inlineCallbacks
+    def test_analyst_cannot_download_original_report_attachment(self):
+        # The role guard must reject a direct attachment request before the
+        # file identifier is looked up or any encrypted content is served.
+        self._handler = rtip.WhistleblowerFileDownload
+        handler = self.request(role='analyst', user_id=self.dummyAnalyst['id'])
+        yield self.assertFailure(handler.get('00000000-0000-0000-0000-000000000000'), errors.ForbiddenOperation)
+
+    @inlineCallbacks
     def test_get(self):
         yield self.perform_full_submission_actions()
 
