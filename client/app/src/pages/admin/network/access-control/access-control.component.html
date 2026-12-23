@@ -42,6 +42,19 @@
                 </td>
               </tr>
               <tr>
+                <td>{{ 'Investigator' | translate }}</td>
+                <td>
+                  <label for="ip-filter-investigator-enable" class="visually-hidden">{{ 'Enable' | translate }}</label>
+                  <input id="ip-filter-investigator-enable" class="form-check-input" [(ngModel)]="networkData.ip_filter_investigator_enable" type="checkbox" name="ip_filter_investigator_enable" />
+                </td>
+                <td>
+                  @if (networkData.ip_filter_investigator_enable) {
+                    <label for="ip-filter-investigator" class="visually-hidden">{{ 'Allowed IP addresses' | translate }}</label>
+                    <input id="ip-filter-investigator" class="form-control" name="ip_filter_investigator" [(ngModel)]="networkData.ip_filter_investigator" type="text" autocomplete="off" />
+                  }
+                </td>
+              </tr>
+              <tr>
                 <td>{{ 'Custodian' | translate }}</td>
                 <td>
                   <label for="ip-filter-custodian-enable" class="visually-hidden">{{ 'Enable' | translate }}</label>

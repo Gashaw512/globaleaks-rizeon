@@ -6,3 +6,4 @@ Additional users
 
   analyst.rst
   custodian.rst
+  investigator.rst

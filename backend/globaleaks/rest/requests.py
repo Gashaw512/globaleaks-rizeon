@@ -19,7 +19,7 @@ uuid_regexp = r'^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$
 uuid_regexp_or_empty = r'^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$|^$'
 # The questions of the identity of the whistleblower have an id that is not a UUID
 field_id_regexp = uuid_regexp + r'|^[a-z_]{1,128}$'
-user_role_regexp = r'^(admin|analyst|custodian|receiver)$'
+user_role_regexp = r'^(admin|analyst|custodian|investigator|receiver)$'
 email_regexp = r'^(([\w+-\.]){0,100}[\w]{1,100}@([\w+-\.]){0,100}[\w]{2,})$'
 email_regexp_or_empty = r'^(([\w+-\.]){0,100}[\w]{1,100}@([\w+-\.]){0,100}[\w]{2,})$|^$'
 hostname_regexp = r'^[0-9a-z\-\.]+$'
@@ -264,6 +264,7 @@ AdminNetworkDesc = {
     'onionservice_enable': bool,
     'https_admin': bool,
     'https_analyst': bool,
+    'https_investigator': bool,
     'https_custodian': bool,
     'https_whistleblower': bool,
     'https_receiver': bool,
@@ -273,6 +274,8 @@ AdminNetworkDesc = {
     'ip_filter_admin': str,
     'ip_filter_analyst_enable': bool,
     'ip_filter_analyst': str,
+    'ip_filter_investigator_enable': bool,
+    'ip_filter_investigator': str,
     'ip_filter_custodian_enable': bool,
     'ip_filter_custodian': str,
     'ip_filter_receiver_enable': bool,

@@ -5,6 +5,7 @@ export class networkResolverModel {
   https_custodian: boolean;
   https_receiver: boolean;
   https_analyst: boolean;
+  https_investigator: boolean;
   https_whistleblower: boolean;
   ip_filter_admin: string;
   ip_filter_admin_enable: boolean;
@@ -14,6 +15,8 @@ export class networkResolverModel {
   ip_filter_receiver_enable: boolean;
   ip_filter_analyst_enable: boolean;
   ip_filter_analyst: string;
+  ip_filter_investigator_enable: boolean;
+  ip_filter_investigator: string;
   onionservice: string;
   reachable_via_web: boolean;
 }

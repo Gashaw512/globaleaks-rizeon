@@ -7,6 +7,7 @@ from globaleaks import models, rekeying
 from globaleaks.handlers.recipient import export, rtip
 from globaleaks.jobs.delivery import Delivery
 from globaleaks.orm import transact
+from globaleaks.rest import errors
 from globaleaks.settings import Settings
 from globaleaks.state import State
 from globaleaks.tests import helpers
@@ -135,6 +136,11 @@ class TestExportOfAReportWithoutEncryption(helpers.TestHandlerWithPopulatedDB):
 
 class TestExportHandler(helpers.TestHandlerWithPopulatedDB):
     _handler = export.ExportHandler
+
+    @inlineCallbacks
+    def test_investigator_cannot_export_original_report(self):
+        handler = self.request(role='investigator', user_id=self.dummyInvestigator['id'])
+        yield self.assertFailure(handler.get('00000000-0000-0000-0000-000000000000'), errors.NotAuthenticated)
 
     # All of the setup here is used by the templating that goes into the data.txt file.
     @inlineCallbacks

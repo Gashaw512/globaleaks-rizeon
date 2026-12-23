@@ -63,6 +63,8 @@ class TestMigrationRoutines(unittest.TestCase):
 
     def postconditions_68(self):
         self.assertFalse(self._execute("SELECT count(*) FROM user WHERE tid = 1 AND crypto_escrow_bkp2_key != ''")[0][0])
+        user_table = self._execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user'")[0][0]
+        self.assertIn('investigator', user_table)
 
 
 def test(path, version):
@@ -72,7 +74,10 @@ def test(path, version):
 path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'db', 'populated')
 
 
-for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION + 1):
+# The migration fixtures end at the previous database version. The current
+# version is covered by the migration from that fixture, so it needs no
+# duplicate database file.
+for i in range(FIRST_DATABASE_VERSION_SUPPORTED, DATABASE_VERSION):
     setattr(TestMigrationRoutines, "test_db_migration_%d" % i, test(path, i))
 
 

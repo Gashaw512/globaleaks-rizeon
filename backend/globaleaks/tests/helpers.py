@@ -520,6 +520,7 @@ class MockDict:
             'hostname': 'globaleaks.org',
             'https_admin': True,
             'https_analyst': True,
+            'https_investigator': True,
             'https_custodian': True,
             'https_receiver': True,
             'https_whistleblower': True,
@@ -527,6 +528,8 @@ class MockDict:
             'ip_filter_admin_enable': False,
             'ip_filter_analyst': '',
             'ip_filter_analyst_enable': False,
+            'ip_filter_investigator': '',
+            'ip_filter_investigator_enable': False,
             'ip_filter_custodian': '',
             'ip_filter_custodian_enable': False,
             'ip_filter_receiver': '',
@@ -757,6 +760,7 @@ class TestGL(unittest.TestCase):
         self.dummySubmission = dummyStuff.dummySubmission
         self.dummyAdmin = self.get_dummy_user('admin', 'admin')
         self.dummyAnalyst = self.get_dummy_user('analyst', 'analyst')
+        self.dummyInvestigator = self.get_dummy_user('investigator', 'investigator')
         self.dummyCustodian = self.get_dummy_user('custodian', 'custodian')
         self.dummyReceiver_1 = self.get_dummy_receiver('receiver1')
         self.dummyReceiver_2 = self.get_dummy_receiver('receiver2')
@@ -1197,6 +1201,8 @@ class TestHandler(TestGLWithPopulatedDB):
                 user_id = self.dummyAdmin['id']
             elif role == 'analyst':
                 user_id = self.dummyAnalyst['id']
+            elif role == 'investigator':
+                user_id = self.dummyInvestigator['id']
             elif role == 'receiver':
                 user_id = self.dummyReceiver_1['id']
             elif role == 'custodian':

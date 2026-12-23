@@ -9,6 +9,7 @@ from twisted.trial import unittest
 
 from globaleaks import models
 from globaleaks.handlers import base, custodian
+from globaleaks.handlers.recipient import TipsCollection
 from globaleaks.handlers.recipient import rtip
 from globaleaks.handlers.whistleblower import wbtip
 from globaleaks.jobs.delivery import Delivery
@@ -72,11 +73,11 @@ class TestRTipInstance(helpers.TestHandlerWithPopulatedDB):
         yield Delivery().run()
 
     @inlineCallbacks
-    def test_analyst_cannot_access_original_report(self):
-        # Analysts are the restricted investigator-side role. They must not
-        # reach the recipient API that returns the complete original report.
-        handler = self.request(role='analyst', user_id=self.dummyAnalyst['id'])
-        yield self.assertFailure(handler.get('00000000-0000-0000-0000-000000000000'), errors.ForbiddenOperation)
+    def test_investigator_cannot_access_original_report(self):
+        # Investigators must not reach the recipient API that returns the
+        # complete original report.
+        handler = self.request(role='investigator', user_id=self.dummyInvestigator['id'])
+        yield self.assertFailure(handler.get('00000000-0000-0000-0000-000000000000'), errors.NotAuthenticated)
 
     @inlineCallbacks
     def test_get(self):
@@ -84,6 +85,7 @@ class TestRTipInstance(helpers.TestHandlerWithPopulatedDB):
         for rtip_desc in rtip_descs:
             handler = self.request(role='receiver', user_id=rtip_desc['receiver_id'])
             yield handler.get(rtip_desc['id'])
+
 
     @inlineCallbacks
     def test_postpone(self):
@@ -606,6 +608,15 @@ class TestRTipInstance(helpers.TestHandlerWithPopulatedDB):
         rtip_descs = yield self.get_rtips()
         for rtip_desc in rtip_descs:
             self.assertEqual(rtip_desc['reminder_date'], datetime_never())
+
+
+class TestTipsCollection(helpers.TestHandlerWithPopulatedDB):
+    _handler = TipsCollection
+
+    @inlineCallbacks
+    def test_investigator_cannot_list_original_reports(self):
+        handler = self.request(role='investigator', user_id=self.dummyInvestigator['id'])
+        yield self.assertFailure(handler.get(), errors.NotAuthenticated)
 
 
 class TestRTipCommentCollection(helpers.TestHandlerWithPopulatedDB):

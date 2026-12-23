@@ -259,6 +259,20 @@ class TestCustodianInstance(TestAdminInstance):
     }
 
 
+class TestInvestigatorCollection(TestAdminCollection):
+    _test_desc = {
+        'model': models.User,
+        'create': user.create_user,
+        'data': {
+            'role': 'investigator',
+            'name': 'Investigator User',
+            'mail_address': 'investigator@example.test',
+            'language': 'en',
+            'send_activation_link': True
+        }
+    }
+
+
 class TestProtectedUserDeletion(helpers.TestHandlerWithPopulatedDB):
     # A freshly initialized database is required so that the protected_users
     # config row (added after the archived test database was generated) is

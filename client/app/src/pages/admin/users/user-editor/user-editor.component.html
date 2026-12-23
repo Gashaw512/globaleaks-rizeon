@@ -16,6 +16,9 @@
           @case ('analyst') {
             <span>{{ 'Analyst' | translate }}</span>
           }
+          @case ('investigator') {
+            <span>{{ 'Investigator' | translate }}</span>
+          }
         }
       </span>
       @if (!user.enabled) {

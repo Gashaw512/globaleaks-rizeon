@@ -293,10 +293,12 @@ def get_tip_key(session, tid, role, user_id, object_id, cc):
         ret = session.query(models.IdentityAccessRequestCustodian.crypto_tip_prv_key) \
                      .filter(models.IdentityAccessRequestCustodian.identityaccessrequest_id == object_id,
                              models.IdentityAccessRequestCustodian.custodian_id == user_id).one_or_none()
-    else:
+    elif role == 'receiver':
         ret = session.query(models.ReceiverTip.crypto_tip_prv_key) \
                      .filter(models.ReceiverTip.internaltip_id == object_id,
                              models.ReceiverTip.receiver_id == user_id).one_or_none()
+    else:
+        raise errors.ForbiddenOperation
 
     copy = ret[0] if ret else ''
 
