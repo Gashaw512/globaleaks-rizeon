@@ -131,6 +131,46 @@ class TestAuthentication(helpers.TestHandlerWithPopulatedDB):
         response = yield handler.post()
         self.assertEqual(Sessions.get(response['id']).tid, 1)
 
+    @inlineCallbacks
+    def test_login_rejects_missing_dpop_proof(self):
+        handler = self.request({
+            'username': 'admin',
+            'password': helpers.VALID_KEY,
+            'authcode': '',
+        })
+        del handler.request.headers[b'dpop']
+
+        yield self.assertFailure(handler.post(), errors.InvalidDPoP)
+
+    @inlineCallbacks
+    def test_login_rejects_invalid_dpop_signature(self):
+        handler = self.request({
+            'username': 'admin',
+            'password': helpers.VALID_KEY,
+            'authcode': '',
+        })
+        parts = handler.request.headers[b'dpop'].decode().split('.')
+        signature = parts[2]
+        parts[2] = ('A' if signature[0] != 'A' else 'B') + signature[1:]
+        handler.request.headers[b'dpop'] = '.'.join(parts).encode()
+
+        yield self.assertFailure(handler.post(), errors.InvalidDPoP)
+
+    @inlineCallbacks
+    def test_login_rejects_replayed_dpop_proof(self):
+        credentials = {
+            'username': 'admin',
+            'password': helpers.VALID_KEY,
+            'authcode': '',
+        }
+        first = self.request(credentials)
+        proof = first.request.headers[b'dpop']
+        yield first.post()
+
+        replay = self.request(credentials)
+        replay.request.headers[b'dpop'] = proof
+        yield self.assertFailure(replay.post(), errors.InvalidDPoP)
+
     @transact
     def replace_escrow_copy(self, session, username):
         user = session.query(models.User).filter(models.User.tid == 1, models.User.username == username).one()

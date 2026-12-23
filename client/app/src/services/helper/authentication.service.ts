@@ -13,6 +13,7 @@ import {NgbModal} from "@ng-bootstrap/ng-bootstrap";
 import {OtkcAccessComponent} from "@app/shared/modals/otkc-access/otkc-access.component";
 import {DomSanitizer} from '@angular/platform-browser';
 import {CryptoService} from "@app/shared/services/crypto.service";
+import {DpopService} from "@app/shared/services/dpop.service";
 
 @Injectable({
   providedIn: "root"
@@ -27,6 +28,7 @@ export class AuthenticationService {
   private router = inject(Router);
   private sanitizer = inject(DomSanitizer);
   private cryptoService = inject(CryptoService);
+  private dpopService = inject(DpopService);
 
   public session: any = undefined;
   permissions: { can_upload_files: boolean }
@@ -44,6 +46,7 @@ export class AuthenticationService {
     const role = this.session ? this.session.role : 'recipient';
 
     this.session = null;
+    this.dpopService.clear();
 
     if (role === "whistleblower") {
       window.location.replace("about:blank");
@@ -72,6 +75,8 @@ export class AuthenticationService {
     this.appDataService.updateShowLoadingPanel(true);
 
     try {
+      await this.dpopService.createKeyPair();
+
       if (authcode === undefined) {
         authcode = "";
       }

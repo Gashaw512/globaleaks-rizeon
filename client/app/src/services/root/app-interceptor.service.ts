@@ -7,14 +7,14 @@ import {
   HttpClient,
   HttpErrorResponse,
 } from "@angular/common/http";
-import {catchError, finalize, from, Observable, switchMap, throwError} from "rxjs";
+import {catchError, finalize, from, Observable, of, switchMap, throwError} from "rxjs";
 import {TokenResponse} from "@app/models/authentication/token-response";
 import {CryptoService} from "@app/shared/services/crypto.service";
 import {AuthenticationService} from "@app/services/helper/authentication.service";
 import {AppDataService} from "@app/app-data.service";
 import {ErrorCodes} from "@app/models/app/error-code";
-import {of} from 'rxjs';
 import {timer} from 'rxjs';
+import {DpopService} from "@app/shared/services/dpop.service";
 
 const protectedUrls = [
   "api/wizard",
@@ -31,6 +31,36 @@ export class appInterceptor implements HttpInterceptor {
   private authenticationService = inject(AuthenticationService);
   private httpClient = inject(HttpClient);
   private cryptoService = inject(CryptoService);
+  private dpopService = inject(DpopService);
+
+  private requestPath(url: string): string {
+    const path = new URL(url, window.location.href).pathname;
+    return path.replace(/^\/t\/[^/]+(?=\/)/, "");
+  }
+
+  private requiresDpop(request: HttpRequest<any>): boolean {
+    const url = new URL(request.url, window.location.href);
+    if (url.origin !== window.location.origin || url.pathname === "/api/auth/token") {
+      return false;
+    }
+
+    const path = this.requestPath(request.url);
+    return request.headers.has("X-Session") ||
+      ["/api/auth/authentication", "/api/auth/tokenauth", "/api/auth/receiptauth", "/api/auth/tenantauthswitch"].some(
+        endpoint => path === endpoint || path.startsWith(`${endpoint}/`)
+      ) || (path === "/api/user/reset/password" && request.method === "PUT");
+  }
+
+  private addDpopProof(request: HttpRequest<any>): Observable<HttpRequest<any>> {
+    if (!this.requiresDpop(request)) {
+      return of(request);
+    }
+
+    const accessToken = request.headers.get("X-Session") || undefined;
+    return from(this.dpopService.createProof(request.method, this.requestPath(request.url), accessToken)).pipe(
+      switchMap(proof => of(request.clone({headers: request.headers.set("DPoP", proof)})))
+    );
+  }
 
   private getAcceptLanguageHeader(): string | null {
     const language = sessionStorage.getItem("language");
@@ -73,15 +103,18 @@ export class appInterceptor implements HttpInterceptor {
       return this.httpClient.post("api/auth/token", {}).pipe(
         switchMap((response) =>
           from(this.cryptoService.proofOfWork(Object.assign(new TokenResponse(), response))).pipe(
-            switchMap((ans) => next.handle(httpRequest.clone({
+            switchMap((ans) => this.addDpopProof(httpRequest.clone({
               headers: httpRequest.headers.set("x-token", `${Object.assign(new TokenResponse(), response).id}:${ans}`)
                 .set("Accept-Language", this.getAcceptLanguageHeader() || ""),
-            })))
+            }))),
+            switchMap(signedRequest => next.handle(signedRequest))
           )
         )
       );
     } else {
-      return next.handle(authRequest);
+      return this.addDpopProof(authRequest).pipe(
+        switchMap(signedRequest => next.handle(signedRequest))
+      );
     }
   }
 }
